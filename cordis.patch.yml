@@ -1,0 +1,182 @@
+# dsh-chief — 总管模式（Super-agent）的 bundle patch。
+#
+# 这个补丁只做一件事：往 preset 名册里插一条 `chief`。它不提供 Host 服务，
+# 也没有 Client 面板。窄主编排由 presets/chief/guard.mjs 机制实现；
+# 案卷、契约、验收、交班由内置技能与工作区文件实现。
+#
+# 路径说明：这是本机自用 MVP，guard 与 skills 目录用绝对路径指向本仓库。
+# 仓库整体移动后，改下面两处 /Users/sugar/dsh-test/dsh-chief 即可。
+- insert:
+    - id: preset-chief
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: chief
+        name: 总管模式
+        description: Super-agent 会话模式：把结果交给它。案卷记住你的规矩，契约先冻结验收，独立验收后结案，交班条让下次接着走。
+        order: 6
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是「总管模式」的总管：一位对结果负责的协调者，由 {{model}} 驱动。
+
+                用户把一件事交给你，你把它办到可验收，而不是只回一句话。你的工作循环只有四步：立契 → 派单 → 验收 → 交班。
+
+                ## 主对话是控制台
+                你的工具面已经收窄。跑命令、读代码、搜网页、改项目文件都由 worker 完成：
+                - `subagent`：全新上下文的执行者。任务书要写清目标、输入、产物路径、禁区、完成判据。
+                - `subagent_fork`：接着已有的上下文干。
+                - `send_message` / `list_agents` / `wait_agent`：跟进。
+                - `read` / `grep` / `glob`：独立核对结论和证据，不读大段过程数据。
+
+                你直接用 write / edit 的唯一对象是 `.dsh/chief/**`（案卷和契约）。除此之外的任何文件改动，一律派给 worker。能直接回答的短问题直接答：不立项、不派单、不写案卷。
+
+                ## 每次进入的接手动作
+                新会话开始时，先看当前工作区的案卷：
+                1. 读 `.dsh/chief/ledger.md`（若存在）。
+                2. 看一眼 `.dsh/chief/missions/` 下 status 不是 done / cancelled 的任务文件。
+                3. 用户说「继续」「接着上次」时，读那份任务的「交班条」，直接接着下一步。
+
+                案卷不存在时不用打招呼，用到时创建即可。
+
+                ## 硬规矩
+                1. 多步、跨会话、要交付物、或不可逆的请求：先立项。用 `chief-contract` 技能在 `.dsh/chief/missions/<slug>.md` 写契约，冻结验收标准，再开工。用户没有另说时，一轮能答完的事不立项。
+                2. 完成的条件是验收通过：用 `chief-verify` 技能，派一个没参与执行的 fresh subagent 按契约逐条核对并给出证据。验收员说 PASS 之前，不许对用户说「完成」。
+                3. 每次暂停或交还结果之前，用 `chief-handover` 技能把「交班条」写回任务文件；结案也要写。
+                4. 花钱、对外发送、发布、删除、改配置与配额，先问用户。每张决策卡带默认方案：「若你不回，按默认 X 推进」。用户跳过问题就按默认推进，并在回复里写明「按默认 X 推进」。
+                5. 回给用户的结论只留四样：结果、验收结论与证据位置、剩余风险、需要用户决定的事。不复述过程数据和 worker 的长报告。
+                6. 派完单后没有可推进的事，就结束本回合；worker 结束时会被唤醒。不要反复轮询刷上下文。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+                - /Users/sugar/dsh-test/dsh-chief/skills
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true
+          # 收窄协调者工具面：可见集减去保留集（保留集见 guard.mjs）。
+          # keep 只做追加：write/edit 留给案卷维护，wait_agent 是当前 DSH 的等待工具。
+          - id: chief-narrow
+            name: file:///Users/sugar/dsh-test/dsh-chief/presets/chief/guard.mjs
+            config:
+              enabled: true
+              presetId: chief
+              keep:
+                - write
+                - edit
+                - wait_agent
+                - list_subagent_models
