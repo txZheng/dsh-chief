@@ -31,14 +31,16 @@ The dossier is plain Markdown in your workspace — readable, editable, deletabl
   missions/<slug>.md        contract + progress + verification receipt + handover
 ```
 
-## Tools kept for the coordinator (measured: 23 on 0.3.0-rc.2)
+## Tools kept for the coordinator (measured: 22 on the 0.3.0-rc.3 web Host)
 
-Read-only checks: `read` `grep` `glob`. Delegation: `subagent` `subagent_fork` `send_message` `list_agents` `wait_agent` `list_subagent_models` `workflow`. Collection: `job_list` `job_output` `job_kill`. Interaction and self-management: `ask_user_question` `todo_write` `create_goal` `get_goal` `update_goal` `present` `skill`. Dossier upkeep: `write` `edit`.
-The keep set also names `interrupt_agent` and `exit_plan_mode`, but 0.3.0-rc.2 does not register them as tools.
+Read-only checks: `read` `grep` `glob`. Delegation: `subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `workflow`. Collection: `job_list` `job_output` `job_kill`. Interaction and self-management: `ask_user_question` `todo_write` `create_goal` `get_goal` `update_goal` `present` `skill`. Dossier upkeep: `write` `edit`.
+The keep set also names `interrupt_agent` and `exit_plan_mode`, but 0.3.0-rc.3 does not register them as tools.
 
-`guard.mjs` removes the other 37 tools on the agent's own scope (visible set − keep set): `bash` `apply_patch` `web_search` `web_fetch` `plugin_manager` and both MCP families among them. Workers are sibling scopes under the same preset and keep the full tool surface (measured: 60 tools).
+`guard.mjs` removes the remaining tools on the agent's own scope (visible set − keep set); with both MCP families, cua and other plugins installed that is 37 names (`bash` `apply_patch` `web_search` `web_fetch` `plugin_manager` among them). On the same web Host: 22 for the coordinator, 30 for a worker (including `bash` and `wait_agent`). Workers are sibling scopes under the same preset and keep the full tool surface.
 
 **Known leak**: `cua_run_code` is still visible to the coordinator. `dsh-cua` registers it on a child scope of the agent; `tools.restrict()` cannot remove that scope-local tool. The smoke run did not call it; fix in v1.
+
+**Dispatching does not block**: `wait_agent` is not in the coordinator's roster (workers still have it). After starting a `subagent`, the chief does independent work if there is any, otherwise it ends the turn; worker completion starts a new turn. User messages that arrive in the meantime are handled normally, without waiting for the worker.
 
 ## Install and reload
 

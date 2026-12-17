@@ -19,7 +19,10 @@ const DEFAULT_KEEP = [
   // read-only verification
   'read', 'grep', 'glob',
   // delegation and its follow-up
-  'subagent', 'subagent_fork', 'send_message', 'list_agents', 'wait_agent',
+  // `wait_agent` is deliberately NOT kept: it blocks the coordinator's next
+  // inbox input, so a chief that dispatches work could not handle the user's
+  // next message. The host wakes the coordinator on worker completion instead.
+  'subagent', 'subagent_fork', 'send_message', 'list_agents',
   'list_subagent_models', 'interrupt_agent', 'workflow',
   // background work recovery
   'job_list', 'job_output', 'job_kill',

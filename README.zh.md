@@ -31,14 +31,16 @@
   missions/<slug>.md        每份任务的契约 + 进度 + 验收回执 + 交班条
 ```
 
-## 主对话保留的工具（0.3.0-rc.2 实测 23 个）
+## 主对话保留的工具（0.3.0-rc.3 的 web Host 上实测 22 个）
 
-只读核对：`read` `grep` `glob`；委派：`subagent` `subagent_fork` `send_message` `list_agents` `wait_agent` `list_subagent_models` `workflow`；回收：`job_list` `job_output` `job_kill`；交互与自管：`ask_user_question` `todo_write` `create_goal` `get_goal` `update_goal` `present` `skill`；案卷维护：`write` `edit`。
-保留集里还写了 `interrupt_agent` 与 `exit_plan_mode`，但 0.3.0-rc.2 没把它们注册成工具。
+只读核对：`read` `grep` `glob`；委派：`subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `workflow`；回收：`job_list` `job_output` `job_kill`；交互与自管：`ask_user_question` `todo_write` `create_goal` `get_goal` `update_goal` `present` `skill`；案卷维护：`write` `edit`。
+保留集里还写了 `interrupt_agent` 与 `exit_plan_mode`，但 0.3.0-rc.3 没把它们注册成工具。
 
-其余 37 个工具由 `guard.mjs` 在 agent 自己的 scope 上摘掉（可见集 − 保留集），含 `bash` `apply_patch` `web_search` `web_fetch` `plugin_manager` 与两套 MCP。worker 是同一 preset 下的兄弟 scope，保留完整工具面（实测 60 个）。
+其余工具由 `guard.mjs` 在 agent 自己的 scope 上摘掉（可见集 − 保留集）；装了两套 MCP、cua 等插件后还会多摘 37 个（`bash` `apply_patch` `web_search` `web_fetch` `plugin_manager` 等）。同一 web Host 上实测：主对话 22 个，worker 30 个（含 `bash` 与 `wait_agent`）；worker 是同一 preset 下的兄弟 scope，保留完整工具面。
 
 **已知漏网**：`cua_run_code` 仍对主对话可见。`dsh-cua` 把它注册在 agent 的子 scope，`tools.restrict()` 摘不掉这种 scope-local 工具。本轮冒烟没有调用它；v1 要补。
+
+**派单不阻塞**：`wait_agent` 不在总管的工具面里（worker 仍有）。总管派完 `subagent` 后，还有别的事就接着做，没有就结束本回合；worker 完成会开启新回合。这期间用户发来的新消息照常被处理，不需要等 worker。
 
 ## 安装与生效
 

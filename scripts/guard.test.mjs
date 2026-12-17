@@ -119,8 +119,24 @@ function testDisabled() {
   assert.deepEqual(main.__denied(), [])
 }
 
+function testWaitAgentWithheld() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const roster = ['read', 'write', 'wait_agent']
+  const main = s.makeAgent({ id: 'main', owner: 'chief', initial: [...roster] })
+  s.emit('agent/created', { agent: main })
+  assert.deepEqual(main.ctx.tools.getAll().map(t => t.name), ['read', 'write'])
+
+  // Workers keep the full roster, including wait_agent.
+  const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true, initial: [...roster] })
+  s.emit('agent/created', { agent: worker })
+  assert.deepEqual(worker.__denied(), [])
+  assert.deepEqual(worker.ctx.tools.getAll().map(t => t.name), ['read', 'write', 'wait_agent'])
+}
+
 testBasicNarrowing()
 testNewToolAndPresetSwitch()
 testInitialFallbackAndDispose()
 testDisabled()
-console.log('CHIEF-GUARD-TEST-OK 4 scenarios')
+testWaitAgentWithheld()
+console.log('CHIEF-GUARD-TEST-OK 5 scenarios')

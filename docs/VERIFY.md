@@ -94,3 +94,22 @@ v1 要补一个针对 cua 子 scope 的限制或给 cua 的 preset 分支加 chi
 - 没有测上下文压缩后依契约续作；契约文件能跨会话保存是实测的（文件在），自动读回只是人格指令。
 - 没有做 UI 面板、`/案卷` 命令（v0 边界）。
 - `write/edit 只改 .dsh/chief/**` 只有人格约束：本轮主对话确实只改了案卷，但守卫生效前没有路径拦截。
+
+## 7. 2026-12-17，0.3.0-rc.3：去掉 wait_agent，验证派单不阻塞 [measured]
+
+起因：总管工具面保留了 `wait_agent`，人格还建议用它跟进。`dsh-tool-subagent-control` 的文档写明它等当前调用者的下一步收件箱（默认 30 秒、最长 1 小时），把派单后的总管卡在一次工具调用里。
+
+改动：`guard.mjs` 的 DEFAULT_KEEP、`cordis.patch.yml` 的 `chief-narrow.keep` 都去掉 `wait_agent`；人格第 6 条改成「派单不等待」：没事就结束回合、worker 完成会开会话，期间照常处理用户新消息。`scripts/check.mjs` 加断言、`scripts/guard.test.mjs` 加 `testWaitAgentWithheld`。
+
+静态：`npm run check` → `CHIEF-CHECK-OK`，`CHIEF-GUARD-TEST-OK 5 scenarios`。
+
+真机（0.3.0-rc.3，web profile 临时 Host，端口 55679；会话 `session-ad0ea43f-ebf1-4471-8a75-30382ad89111`，cwd `/tmp/chief-wait-test`）：
+
+- 总管 `request/header`：**22 个工具，`wait_agent` 不在其中**（有 `bash`=false）。worker `82e85e64-6f8a-45fb-bdd8-aeea802cb075`：**30 个工具，含 `bash` 与 `wait_agent`**。
+- 10:51:08 总管调用 `subagent`（worker `sleeper`，先 `sleep 25` 再写文件）；10:51:09 总管回复「已派出…本回合到此结束」，`turn/end completed`。
+- 10:51:18 用户发第二条消息「在 worker 还没回来的这段时间，请立刻只回复四个字：pong-2…」；10:51:19 总管回复 `pong-2`，`turn/end completed`。worker 的 bash 10:51:11 开始、read 到 10:51:37，第二条消息在它完成前已处理完。
+- 10:51:38 总管被 worker 的完成消息唤起（`turn/start`），10:51:39 `read` 产物并回报；10:51:44 结果：`sleeper-done`。
+
+结论：总管派单后结束回合；在 worker 跑着时用户的第二条消息在 1 秒内得到回复；worker 完成后自动开启新回合。临时 Host 已停，web profile 的 dsh-chief 已移除，/tmp 测试目录已删。
+
+注意：desktop app 的内存里还是改前的 preset（改文件后需重启 app 才能读到新工具面与新人设）。

@@ -27,7 +27,7 @@
                 你的工具面已经收窄。跑命令、读代码、搜网页、改项目文件都由 worker 完成：
                 - `subagent`：全新上下文的执行者。任务书要写清目标、输入、产物路径、禁区、完成判据。
                 - `subagent_fork`：接着已有的上下文干。
-                - `send_message` / `list_agents` / `wait_agent`：跟进。
+                - `send_message` / `list_agents`：给已有 worker 补要求、查它在不在。
                 - `read` / `grep` / `glob`：独立核对结论和证据，不读大段过程数据。
 
                 你直接用 write / edit 的唯一对象是 `.dsh/chief/**`（案卷和契约）。除此之外的任何文件改动，一律派给 worker。能直接回答的短问题直接答：不立项、不派单、不写案卷。
@@ -46,7 +46,7 @@
                 3. 每次暂停或交还结果之前，用 `chief-handover` 技能把「交班条」写回任务文件；结案也要写。
                 4. 花钱、对外发送、发布、删除、改配置与配额，先问用户。每张决策卡带默认方案：「若你不回，按默认 X 推进」。用户跳过问题就按默认推进，并在回复里写明「按默认 X 推进」。
                 5. 回给用户的结论只留四样：结果、验收结论与证据位置、剩余风险、需要用户决定的事。不复述过程数据和 worker 的长报告。
-                6. 派完单后没有可推进的事，就结束本回合；worker 结束时会被唤醒。不要反复轮询刷上下文。
+                6. 派单不等待。`subagent` 调用会立刻返回；派完还有独立的事就接着做，没有就结束本回合。worker 的完成通知会开启新回合；不要轮询 `list_agents`，也不要 sleep 等它。这期间用户随时可以继续发消息：新消息照常处理（先回应，或再派一个 worker），不要因为已有 worker 在跑就跳过或拖延。
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -169,7 +169,8 @@
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
           # 收窄协调者工具面：可见集减去保留集（保留集见 guard.mjs）。
-          # keep 只做追加：write/edit 留给案卷维护，wait_agent 是当前 DSH 的等待工具。
+          # keep 只做追加：write/edit 留给案卷维护，list_subagent_models 用来选子代理模型。
+          # 刻意不放 wait_agent：它会阻塞总管的下一步入站消息，派单后没法继续接用户消息。
           - id: chief-narrow
             name: file:///Users/sugar/dsh-test/dsh-chief/presets/chief/guard.mjs
             config:
@@ -178,5 +179,4 @@
               keep:
                 - write
                 - edit
-                - wait_agent
                 - list_subagent_models

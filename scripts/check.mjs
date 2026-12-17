@@ -28,9 +28,12 @@ for (const needle of [
   'chief-handover',
   'customSkillDirs:',
 ]) check(patch.includes(needle), `cordis.patch.yml is missing: ${needle}`)
-for (const tool of ['write', 'edit', 'wait_agent', 'list_subagent_models']) {
+for (const tool of ['write', 'edit', 'list_subagent_models']) {
   check(new RegExp(`^\\s+- ${tool}\\s*$`, 'm').test(patch), `chief-narrow.keep is missing ${tool}`)
 }
+// `wait_agent` blocks the coordinator's inbox; the chief must end its turn instead.
+check(!/^\s+- wait_agent\s*$/m.test(patch), 'chief-narrow.keep must not include wait_agent')
+check(!/^\s+'wait_agent',\s*$/m.test(read('presets/chief/guard.mjs')), 'guard.mjs DEFAULT_KEEP must not include wait_agent')
 check(/\/dsh-chief\/presets\/chief\/guard\.mjs/.test(patch), 'cordis.patch.yml must point at the chief guard')
 check(/\/dsh-chief\/skills\b/.test(patch), 'cordis.patch.yml must point at a dsh-chief skills directory')
 check(patch.includes('file://'), 'cordis.patch.yml guard should use a file URL')
