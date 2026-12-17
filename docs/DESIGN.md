@@ -52,6 +52,25 @@
 
 契约模板在 `skills/chief-contract/SKILL.md`；验收步骤在 `skills/chief-verify/SKILL.md`；交班与 ledger 在 `skills/chief-handover/SKILL.md`。
 
+### 上下文节流（2026-12-17）
+
+- 自动压缩阈值不改：压缩会丢上下文，任务进行中代价大。改为压每次读入的上限和 worker 回传的长度。
+- `cordis.patch.yml` 的 `tool-fs` / `tool-fs-search`：`readLimit: 200`、`readMaxBytes: 8000`、`grepMaxMatches: 60`、`grepMaxLineBytes: 1000`、`globMaxResults: 60`。preset 级配置，总管和同一 preset 下的 worker 都适用；worker 读大文件用 `offset` 续读或 `bash`。
+- 每份 worker brief 末尾附「回传约定」：最终回复 ≤1,500 字符（验收员 ≤2,000），只写结果 / 关键证据（路径:行号）/ 剩余风险 / 下一步；长论据写证据文件。写进人格硬规矩第 7 条、`chief-contract` 与 `chief-verify`。
+
+### 验收分级（2026-12-17）
+
+- 起因：硬规矩 2 无条件要求 fresh subagent 验收，小件也走两趟。上一轮 chief 主会话 9 次 `subagent` 派单里有 3 次是独立验收员。
+- 契约模板加「验收方式」：`自验` 或 `独立验收`；不写或拿不准按独立验收。
+- `自验` 仅限同时满足：一个 worker；只动本地 1–2 个文件、可逆；不涉及对外/发布/花钱/删除/改配置/密钥；每条验收标准都能用 `read` / `grep` / `glob` 直接核对。其余（多文件、代码行为变更、跨会话正式交付、判据要跑测试、拿不准）走 `独立验收`：派 fresh subagent。
+- 自验同样写逐条证据回执；失败发回原 worker 返工，范围变大或拿不准改回独立验收。交班与结案先看回执。
+
+### 案卷不进 git（2026-12-17）
+
+- 风险：`.dsh/chief/**` 在工作区里，未忽略时 `git status` 显示 `?? .dsh/`，`git add -A` 会把案卷带进提交。
+- 方案：第一次写 `.dsh/chief/**` 前，先写 `.dsh/chief/.gitignore`，内容一行 `*`；Git 连该文件带整个 `chief/` 目录一起忽略。本地生效、不改仓库的 `.gitignore`、`.dsh/skills/` 等兄弟目录不受影响。
+- 闸门：涉 git 的 worker brief 要求只按明确路径 `git add`；禁止 `git add .` / `git add -A` / `git add -f .dsh/chief`；提交前查 `git status --short` 与 `git diff --cached --name-only` 没有 `.dsh/`。写进人格硬规矩第 8 条与 `chief-contract`。
+
 ## 下一步（不在 v0）
 
 - **v1 宿主插件**
@@ -69,4 +88,4 @@
 
 - `standard`：自己干，满工具面。
 - `dsh-multitask`：主对话只派单、汇总；子代理四类，看门狗与审批闸门齐全。
-- `chief`：在 narrow 主对话之上，加了契约 / 独立验收 / 跨会话案卷 / 交班条。没有复制 multitask 的 PTC、minimal worker、审批闸门与看门狗；这些可在 v1 再按需接入。
+- `chief`：在 narrow 主对话之上，加了契约 / 分级验收 / 跨会话案卷 / 交班条。没有复制 multitask 的 PTC、minimal worker、审批闸门与看门狗；这些可在 v1 再按需接入。

@@ -113,3 +113,61 @@ v1 要补一个针对 cua 子 scope 的限制或给 cua 的 preset 分支加 chi
 结论：总管派单后结束回合；在 worker 跑着时用户的第二条消息在 1 秒内得到回复；worker 完成后自动开启新回合。临时 Host 已停，web profile 的 dsh-chief 已移除，/tmp 测试目录已删。
 
 注意：desktop app 的内存里还是改前的 preset（改文件后需重启 app 才能读到新工具面与新人设）。
+
+## 8. 2026-12-17：上下文上限与 worker 回传约定 [measured；真机复测见第 11 节]
+
+起因：chief 主会话 `session-349e01b2…`（`/Users/sugar/功率预测`）14 轮 83 步，17,865 → 218,853 token。
+按日志字符拆：工具结果 34.5%（read 37 次 138,977 字符）、reasoning 29.3%、工具入参 14.2%、worker 消息 8.1%。默认压缩阈值按该配置算为 550,464 token，触发时还留 98,560 原文。用户决定不动自动压缩，改为压读入上限并约定 worker 回传。
+
+- `cordis.patch.yml`：`tool-fs` 加 `readLimit: 200`、`readMaxBytes: 8000`；`tool-fs-search` 加 `grepMaxMatches: 60`、`grepMaxLineBytes: 1000`、`globMaxResults: 60`。preset 级配置，worker 同受（可用 `offset` 或 `bash`）。
+- 人格硬规矩第 7 条 + `chief-contract` + `chief-verify`：worker 回传 ≤1,500 字符（验收员 ≤2,000），长论据写证据文件，回传只给结果、路径:行号、风险与下一步。
+- `scripts/check.mjs` 加配置值与技能约定的断言。
+
+静态：`npm run check` → `CHIEF-CHECK-OK`、`CHIEF-GUARD-TEST-OK 5 scenarios`（exit 0）；PyYAML 解析得到 `tool-fs {'readLimit': 200, 'readMaxBytes': 8000}` 与 `tool-fs-search {'sampleOverCapGlobResults': False, 'grepMaxMatches': 60, 'grepMaxLineBytes': 1000, 'globMaxResults': 60}`。
+
+真机复测（见第 11 节）：重启后的 chief 会话 `request/header` 中，read 的 `limit` 描述为 “Defaults to 200”，grep 为 “up to 60 matches”，glob 为 “up to 60 paths”；worker brief 带「回传约定」，回传 600 字符。未触发 `readMaxBytes` 8,000 / `grepMaxLineBytes` 1,000 的超限样例。
+
+## 9. 2026-12-17：验收分级 [measured；真机复测见第 11 节]
+
+起因：硬规矩 2 无条件要求 fresh subagent 验收，小任务也走「干活 + 独立验收」两趟。上一轮 chief 主会话 9 次 `subagent` 派单里有 3 次是独立验收员（`独立验收…` 描述）。
+
+- `cordis.patch.yml` 硬规矩 2：按契约「验收方式」分档。小件（单 worker、本地 1–2 个文件、可逆、不涉及对外/发布/花钱/删除/改配置/密钥、每条标准可用 `read` / `grep` / `glob` 核对）由总管自验；其余派 fresh subagent 独立验收。未通过不说「完成」。
+- `chief-contract` 模板加「验收方式」，规则 7 规定不写或拿不准按独立验收，以及升级条件。
+- `chief-verify` 分为「自验（小件）」与「独立验收（其余）」；自验也要读产物与 worker 证据、逐条写回执，FAIL 照样返工。`chief-handover` 结案要求有回执。
+- `scripts/check.mjs` 加验收分级的静态断言；README 双语、DESIGN 已同步。
+
+静态：`npm run check` → `CHIEF-CHECK-OK`、`CHIEF-GUARD-TEST-OK 5 scenarios`（exit 0）；PyYAML 解析出人格硬规矩 2 的新分档文本。真机复测（见第 11 节）：小件走「自验」、只派 1 个 worker、无独立验收员；多文件/代码改动走独立验收的分支本轮未触发。
+
+## 10. 2026-12-17：案卷不进 git [measured；真机复测见第 11 节]
+
+风险实测：`/Users/sugar/功率预测/.agents/worktrees/dsh-349e01b2-baeb`（chief 主会话 worktree）的 `git status --short` 曾出现 `?? .dsh/`；`git ls-files .dsh` 为 0 行。
+
+改动：
+
+- `cordis.patch.yml` 人格硬规矩 8：第一次写 `.dsh/chief/**` 前先写 `.dsh/chief/.gitignore`（一行 `*`，自忽略）；涉 git 的 brief 禁止 `git add .` / `git add -A` / `git add -f .dsh/chief`，提交前查 `git status --short` 与 `git diff --cached --name-only` 没有 `.dsh/`。
+- `chief-contract`：路径节写入自忽略要求；新增「涉 git 的派单附注」。
+- `scripts/check.mjs` 加断言；README 双语、DESIGN 同步。
+- 已给上述 worktree 补 `.dsh/chief/.gitignore`（内容 `*\n`，`od` 为 `2a 0a`）。
+
+复测：
+
+- `git check-ignore -v` 对 `.dsh/chief/.gitignore`、`ledger.md`、`missions/2026-12-17-phase7-docs-wrap.md` 都命中 `.dsh/chief/.gitignore:1:*`。
+- `git status --short | grep -c '.dsh'` → 0；`git ls-files .dsh | wc -l` → 0。
+- 临时 git 仓库：写 `.dsh/chief/.gitignore` 前 `git status` 显示 `?? .dsh/`；写后 chief 目录不再出现，`git add -A` 未 stage `.dsh/chief` 下任何文件；同级 `.dsh/skills/demo/SKILL.md` 仍正常显示（范围只限 chief）。
+- `npm run check` → `CHIEF-CHECK-OK`、`CHIEF-GUARD-TEST-OK 5 scenarios`（exit 0）；`git diff --check` exit 0。
+
+真机复测（见第 11 节）：chief 第一次写案卷前先 `read` `.dsh/chief/.gitignore`（not found），再用 `write` 写入一行 `*`，之后才写契约与派单。涉 git brief 的禁止参数本轮未触发（该任务不做 git）；`dsh-test` 不是 git 仓库，忽略行为靠临时 git 仓库复测。
+
+## 11. 2026-12-17：重启后真机复测（小件自验 + 案卷自忽略 + 上限）[measured]
+
+会话：`session-e7519712-135c-4fa0-bb63-41009d01a84f`（cwd `/Users/sugar/dsh-test`，`agentPreset: chief`）。
+第一次尝试在 14:20 的 turn 1 step 5 被网络 `ECONNRESET` 打断（重试 5 次，14:21:46 `turn/end` 为 TRANSPORT），只走到读 `ledger.md` 与 3 个技能；用户网络恢复后发「继续」，turn 2、3 均 `completed`。
+
+- 装载：该会话 `system/message` 含新人格硬规矩 2（验收分级）、7（回传约定）、8（案卷自忽略 + 涉 git 约束）；`request/header` 21 个工具、无 `wait_agent`。
+- 上限：`request/header` 中 read 的 `limit` 描述为 `Maximum number of lines to return. Defaults to 200.`；grep 描述 `Returns up to 60 matches`；glob 描述 `Returns up to 60 paths`。
+- 案卷自忽略：chief 先 `read` `.dsh/chief/.gitignore`（seq 82，报 not found），随后 `write` 该文件内容 `*\n`（seq 98，`od` 为 `2a 0a`），之后才写契约（seq 103）与派单（seq 108）。
+- 契约：`skills` 三份均加载；`.dsh/chief/missions/2026-12-17-smoke-selfverify.md` 含 `# 验收方式` 写 `自验`，A1（文件存在）与 A2（恰一行 `chief-ok-20261217`，无多余空行）。
+- 派单：全程只有 1 次 `subagent` 调用（worker `resend-writer`），没有独立验收员。worker brief 带「回传约定」（≤1,500 字符、长论据写证据文件）；worker 的 agent-message 实测 600 字符；证据文件 `.dsh/chief/evidence/2026-12-17-smoke-selfverify/writer.md` 存在。
+- 自验：worker 回报后，总管自己调用 `glob`（seq 128）、`read`（133）、`grep '^chief-ok-20261217$'`（138）与 `grep '^$'`（143，无匹配）；随后 `edit` 写回 `status: done`、勾选 A1/A2、写「验收回执：自验；验收员：总管；PASS 2/2」与交班条、结案行，最后 `read` 复核契约（seq 171）。
+- 产物：`.dsh/chief/smoke/chief-resend-20261217.txt` 为 18 字节 `chief-ok-20261217\n`；最终回复在 4 行内给出结果、验收方式与证据位置、剩余风险、待决。
+- 未触发项：`readMaxBytes` 8,000 字符与 `grepMaxLineBytes` 1,000 字符未遇到超限输入；独立验收分支（多文件/代码改动）与涉 git worker 的禁止参数本轮未跑。`dsh-test` 不是 git 仓库，忽略规则的实际 `git status` 效果在临时 git 仓库验证（见第 10 节）。

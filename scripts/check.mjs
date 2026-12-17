@@ -38,6 +38,30 @@ check(/\/dsh-chief\/presets\/chief\/guard\.mjs/.test(patch), 'cordis.patch.yml m
 check(/\/dsh-chief\/skills\b/.test(patch), 'cordis.patch.yml must point at a dsh-chief skills directory')
 check(patch.includes('file://'), 'cordis.patch.yml guard should use a file URL')
 
+// Context caps for the chief preset (also shared by workers). Keep them in sync
+// with the table in both READMEs before changing a value here.
+for (const needle of [
+  'readLimit: 200',
+  'readMaxBytes: 8000',
+  'grepMaxMatches: 60',
+  'grepMaxLineBytes: 1000',
+  'globMaxResults: 60',
+]) check(patch.includes(needle), `cordis.patch.yml is missing context cap: ${needle}`)
+check(patch.includes('回传约定'), 'cordis.patch.yml persona must state the worker report convention')
+check(patch.includes('验收方式'), 'cordis.patch.yml persona must state the acceptance mode')
+check(
+  patch.includes('自验') && patch.includes('独立验收'),
+  'cordis.patch.yml persona must describe self and independent verification',
+)
+check(
+  patch.includes('.dsh/chief/.gitignore'),
+  'cordis.patch.yml persona must require the self-ignoring dossier .gitignore',
+)
+check(
+  patch.includes('git add -f .dsh/chief'),
+  'cordis.patch.yml persona must forbid force-adding the dossier',
+)
+
 const guard = 'presets/chief/guard.mjs'
 check(existsSync(join(root, guard)), `${guard} is missing`)
 check(read(guard).includes("const DEFAULT_PRESET_ID = 'chief'"), 'guard default preset id must be chief')
@@ -58,6 +82,33 @@ for (const name of ['chief-contract', 'chief-verify', 'chief-handover']) {
     check(/^description:\s*\S/m.test(fm[1]), `${path} frontmatter has no description`)
   }
 }
+
+const contractSkill = read('skills/chief-contract/SKILL.md')
+check(
+  contractSkill.includes('回传约定') && contractSkill.includes('1,500'),
+  'chief-contract must state the 1,500-character worker report convention',
+)
+check(
+  contractSkill.includes('# 验收方式') && contractSkill.includes('不写或拿不准按独立验收'),
+  'chief-contract must include the acceptance mode and its independent default',
+)
+const verifySkill = read('skills/chief-verify/SKILL.md')
+check(
+  verifySkill.includes('2,000'),
+  'chief-verify must state the 2,000-character verifier report convention',
+)
+check(
+  verifySkill.includes('## 自验') && verifySkill.includes('## 独立验收'),
+  'chief-verify must document both self and independent verification',
+)
+check(
+  verifySkill.includes('没写或拿不准按独立验收'),
+  'chief-verify must default to independent verification when the mode is absent or uncertain',
+)
+check(
+  contractSkill.includes('.dsh/chief/.gitignore') && contractSkill.includes('git add -f .dsh/chief'),
+  'chief-contract must require the dossier .gitignore and the git staging rule',
+)
 
 for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md', 'docs/VERIFY.md']) {
   check(existsSync(join(root, doc)), `${doc} is missing`)

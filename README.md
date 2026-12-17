@@ -10,22 +10,25 @@
 |---|---|---|
 | Narrow coordinator | `presets/chief/guard.mjs` | The main conversation's tool surface is reduced by a mechanism. Shell, code reading, web search and project edits are done by workers. |
 | Contract | `chief-contract` skill | Multi-step, cross-session or deliverable work starts with `.dsh/chief/missions/<slug>.md`; acceptance criteria are frozen first. |
-| Verification | `chief-verify` skill | A fresh subagent that did not execute the work checks every criterion with evidence. No PASS, no "done". |
+| Verification | `chief-verify` skill | Risk-tiered: small items are self-verified by the coordinator; everything else gets a fresh subagent that did not execute the work. No verified pass, no "done". |
 | Handover | `chief-handover` skill | Before any pause the mission file gets where we stopped / next / blocked / open questions; `ledger.md` remembers rules, decisions and lessons across sessions. |
 
 How it differs: `standard` does the work itself; `dsh-multitask` delegates heavy work; the chief also demands verified acceptance and a continuation line for the next session.
+
+**Acceptance tiers** (written into the contract as `验收方式`; missing or uncertain means independent): only items with a single worker, 1–2 local files touched, reversible, no external send/publish/spend/delete/config/key involvement, and every criterion directly checkable with `read` / `grep` / `glob` use **self-verification** (the coordinator reads the artifact and evidence and writes the receipt). Multiple files, behavioral code changes, formal cross-session deliverables, or criteria needing tests use **independent verification** (fresh subagent). A failed self-check is reworked like any failure; if scope grows or is uncertain, switch to independent.
 
 ## Using it
 
 1. Start a new session and pick **总管模式** (preset id `chief`) in the mode selector.
 2. State the outcome, e.g. "get the next Shanxi report ready, show me first, don't send".
 3. The coordinator first reads `.dsh/chief/ledger.md` and open missions. Work worth a contract gets one; a one-turn question is answered directly.
-4. Before delivery it dispatches an independent verifier; you get result, verification evidence, remaining risk and decisions waiting on you.
+4. Before delivery it picks the verification tier: small items are checked by the coordinator itself with a receipt; everything else gets an independent verifier. You get result, verification evidence, remaining risk and decisions waiting on you.
 
 The dossier is plain Markdown in your workspace — readable, editable, deletable:
 
 ```
 <workspace>/.dsh/chief/
+  .gitignore                one line `*`; makes git ignore chief/ including itself (created before the first dossier write)
   ledger.md                 standing rules / settled decisions / lessons
   ledger-archive.md         overflow archive (optional)
   missions/<slug>.md        contract + progress + verification receipt + handover
@@ -42,6 +45,24 @@ The keep set also names `interrupt_agent` and `exit_plan_mode`, but 0.3.0-rc.3 d
 
 **Dispatching does not block**: `wait_agent` is not in the coordinator's roster (workers still have it). After starting a `subagent`, the chief does independent work if there is any, otherwise it ends the turn; worker completion starts a new turn. User messages that arrive in the meantime are handled normally, without waiting for the worker.
 
+## Context caps and the worker report convention
+
+`cordis.patch.yml` caps three read-only tools per call (preset-level: the coordinator and workers under the same preset share the caps):
+
+| Tool | Config | Per-call cap |
+|---|---|---:|
+| `read` | `readLimit` / `readMaxBytes` | 200 lines / 8,000 characters |
+| `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 matches / 1,000 characters per line |
+| `glob` | `globMaxResults` | 60 paths |
+
+Workers reading a longer file page with `offset` or use their `bash`. Every brief ends with the report convention: reply ≤1,500 characters (verifiers ≤2,000) with only result / key evidence (path:line) / remaining risk / next step; put reasoning, raw output and long arguments in the evidence file and cite its path. See the `chief-contract` and `chief-verify` skills.
+
+## Keeping the dossier out of git
+
+Before its first write under `.dsh/chief/**`, the chief writes `.dsh/chief/.gitignore` containing a single line `*`. Git reads it and ignores the whole `chief/` directory, including the `.gitignore` file itself: the dossier disappears from `git status`, and `git add .` / `git add -A` cannot stage it. No change to the repository's tracked `.gitignore` is needed, and sibling paths such as `.dsh/skills/` are unaffected.
+
+Briefs for git-related work carry: stage only explicit deliverable paths with `git add`; never `git add .`, `git add -A`, or `git add -f .dsh/chief`; before committing, check `git status --short` and `git diff --cached --name-only` for `.dsh/`.
+
 ## Install and reload
 
 - Install with DSH `plugin_manager` action `install_bundle`, target this directory; or ask the chief conversation to do it.
@@ -55,7 +76,7 @@ The keep set also names `interrupt_agent` and `exit_plan_mode`, but 0.3.0-rc.3 d
 - **No `/dossier` or `/pending` commands, no panel**: v1.
 - **No timers that execute defaults**: v2. `ask_user_question` plus a stated default carries this for now.
 - **`write/edit` only under `.dsh/chief/**` is a persona rule**, not a path-enforced mechanism; the narrowed tool roster is a mechanism.
-- **No dedicated verifier worker provider**: the verifier is a fresh `subagent` with a fixed brief.
+- **No dedicated verifier worker provider**: independent verification uses a fresh `subagent` with a fixed brief; small items are self-verified by the coordinator.
 
 See `docs/DESIGN.md` for why v0 is cut this way.
 
