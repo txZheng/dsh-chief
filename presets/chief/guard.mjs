@@ -26,11 +26,14 @@ const DEFAULT_KEEP = [
   'list_subagent_models', 'interrupt_agent', 'workflow',
   // background work recovery
   'job_list', 'job_output', 'job_kill',
-  // user interaction and coordination
-  'ask_user_question', 'todo_write',
+  // work tracking: native goal + Timeline. todo_write is a fallback only when
+  // Timeline is not installed; Timeline masks it while its own tools are active.
+  'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
+  'todo_write',
   'create_goal', 'get_goal', 'update_goal',
-  'present', 'skill', 'exit_plan_mode',
-  // dossier maintenance (the only direct writes allowed to the coordinator)
+  // user interaction
+  'ask_user_question', 'present', 'skill', 'exit_plan_mode',
+  // direct writes are reserved for the optional notes.md / next.md exceptions
   'write', 'edit',
 ]
 

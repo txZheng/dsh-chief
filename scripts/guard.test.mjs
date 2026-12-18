@@ -134,9 +134,35 @@ function testWaitAgentWithheld() {
   assert.deepEqual(worker.ctx.tools.getAll().map(t => t.name), ['read', 'write', 'wait_agent'])
 }
 
+function testTimelineToolsKept() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const roster = [
+    'read', 'write', 'edit',
+    'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
+    'todo_write', 'create_goal', 'get_goal', 'update_goal',
+    'bash', 'plugin_manager',
+  ]
+  const main = s.makeAgent({ id: 'main', owner: 'chief', initial: roster })
+  s.emit('agent/created', { agent: main })
+
+  assert.deepEqual(main.__denied().sort(), ['bash', 'plugin_manager'])
+  assert.deepEqual(
+    main.ctx.tools.getAll().map(t => t.name),
+    roster.filter(name => name !== 'bash' && name !== 'plugin_manager'),
+  )
+  assert.ok(main.__denied().every(name => !name.startsWith('timeline_')))
+
+  // Workers still own their full roster and the Timeline tools they use.
+  const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true, initial: roster })
+  s.emit('agent/created', { agent: worker })
+  assert.deepEqual(worker.__denied(), [])
+}
+
 testBasicNarrowing()
 testNewToolAndPresetSwitch()
 testInitialFallbackAndDispose()
 testDisabled()
 testWaitAgentWithheld()
-console.log('CHIEF-GUARD-TEST-OK 5 scenarios')
+testTimelineToolsKept()
+console.log('CHIEF-GUARD-TEST-OK 6 scenarios')

@@ -13,7 +13,8 @@ const read = (relative) => readFileSync(join(root, relative), 'utf8')
 const pkg = JSON.parse(read('package.json'))
 check(pkg.name === 'dsh-chief', 'package.json name must be dsh-chief')
 check(pkg.dsh?.bundle?.patch === './cordis.patch.yml', 'package.json must declare dsh.bundle.patch')
-check(existsSync(join(root, 'cordis.patch.yml')), 'cordis.patch.yml is missing')
+check(!pkg.files?.includes('skills'), 'package.json files must not ship the removed skills directory')
+check(pkg.description?.includes('Timeline'), 'package.json description must name the Timeline-based workflow')
 
 const patch = read('cordis.patch.yml')
 for (const needle of [
@@ -23,20 +24,55 @@ for (const needle of [
   'id: chief-narrow',
   'presetId: chief',
   'guard.mjs',
-  'chief-contract',
-  'chief-verify',
-  'chief-handover',
-  'customSkillDirs:',
+  'file://',
 ]) check(patch.includes(needle), `cordis.patch.yml is missing: ${needle}`)
+
+// The coordinator keeps direct writes only for the two documented exceptions.
 for (const tool of ['write', 'edit', 'list_subagent_models']) {
   check(new RegExp(`^\\s+- ${tool}\\s*$`, 'm').test(patch), `chief-narrow.keep is missing ${tool}`)
 }
-// `wait_agent` blocks the coordinator's inbox; the chief must end its turn instead.
 check(!/^\s+- wait_agent\s*$/m.test(patch), 'chief-narrow.keep must not include wait_agent')
 check(!/^\s+'wait_agent',\s*$/m.test(read('presets/chief/guard.mjs')), 'guard.mjs DEFAULT_KEEP must not include wait_agent')
-check(/\/dsh-chief\/presets\/chief\/guard\.mjs/.test(patch), 'cordis.patch.yml must point at the chief guard')
-check(/\/dsh-chief\/skills\b/.test(patch), 'cordis.patch.yml must point at a dsh-chief skills directory')
-check(patch.includes('file://'), 'cordis.patch.yml guard should use a file URL')
+
+// Timeline is the primary task list; todo_write is only a fallback when Timeline is unavailable.
+for (const tool of ['timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply']) {
+  check(read('presets/chief/guard.mjs').includes(`'${tool}'`), `guard.mjs DEFAULT_KEEP is missing ${tool}`)
+}
+check(patch.includes('todo_write'), 'cordis.patch.yml persona must keep the Todo fallback')
+check(patch.includes('没有 Timeline 工具时'), 'cordis.patch.yml persona must scope todo_write to the no-Timeline fallback')
+
+// Workflow anchors: goal + Timeline, optional notes only, concise verification and worker reports.
+for (const needle of [
+  'Timeline',
+  'timeline_tree',
+  'timeline_tasks',
+  'create_goal',
+  '默认不写案卷',
+  '.dsh/chief/notes.md',
+  '.dsh/chief/next.md',
+  '.dsh/chief/.gitignore',
+  '回传约定',
+  '1,500',
+  '2,000',
+  '自验',
+  '独立验收',
+  '不要轮询',
+]) check(patch.includes(needle), `cordis.patch.yml persona is missing workflow rule: ${needle}`)
+
+// The old mandatory dossier workflow, its paths, and its skills are gone.
+for (const forbidden of [
+  'chief-contract', 'chief-handover', 'chief-verify',
+  '.dsh/chief/missions/', '.dsh/chief/evidence/', '.dsh/chief/closures/',
+  'ledger.md', '案卷清理',
+]) check(!patch.includes(forbidden), `cordis.patch.yml still references removed dossier item: ${forbidden}`)
+check(!patch.includes('/dsh-chief/skills'), 'cordis.patch.yml must not load a dsh-chief skills directory')
+check(!existsSync(join(root, 'skills')), 'skills directory must be removed')
+
+for (const doc of ['README.md', 'README.zh.md']) {
+  const text = read(doc)
+  check(text.includes('Timeline'), `${doc} must describe the Timeline workflow`)
+  check(!text.includes('chief-contract') && !text.includes('chief-handover') && !text.includes('chief-verify'), `${doc} still references removed skills`)
+}
 
 // Context caps for the chief preset (also shared by workers). Keep them in sync
 // with the table in both READMEs before changing a value here.
@@ -47,20 +83,6 @@ for (const needle of [
   'grepMaxLineBytes: 1000',
   'globMaxResults: 60',
 ]) check(patch.includes(needle), `cordis.patch.yml is missing context cap: ${needle}`)
-check(patch.includes('回传约定'), 'cordis.patch.yml persona must state the worker report convention')
-check(patch.includes('验收方式'), 'cordis.patch.yml persona must state the acceptance mode')
-check(
-  patch.includes('自验') && patch.includes('独立验收'),
-  'cordis.patch.yml persona must describe self and independent verification',
-)
-check(
-  patch.includes('.dsh/chief/.gitignore'),
-  'cordis.patch.yml persona must require the self-ignoring dossier .gitignore',
-)
-check(
-  patch.includes('git add -f .dsh/chief'),
-  'cordis.patch.yml persona must forbid force-adding the dossier',
-)
 
 const guard = 'presets/chief/guard.mjs'
 check(existsSync(join(root, guard)), `${guard} is missing`)
@@ -70,87 +92,19 @@ check(existsSync(join(root, 'LICENSE')), 'root LICENSE is missing')
 check(!existsSync(join(root, 'LICENSE-third-party-dsh-multitask')), 'third-party license should be gone after the guard rewrite')
 check(!read(guard).includes('dsh-multitask'), 'guard.mjs must not reference dsh-multitask')
 
-for (const name of ['chief-contract', 'chief-verify', 'chief-handover']) {
-  const path = `skills/${name}/SKILL.md`
-  check(existsSync(join(root, path)), `${path} is missing`)
-  if (!existsSync(join(root, path))) continue
-  const text = read(path)
-  const fm = text.match(/^---\n([\s\S]*?)\n---\n/)
-  check(Boolean(fm), `${path} has no frontmatter`)
-  if (fm) {
-    check(new RegExp(`^name:\\s*${name}\\s*$`, 'm').test(fm[1]), `${path} frontmatter name mismatch`)
-    check(/^description:\s*\S/m.test(fm[1]), `${path} frontmatter has no description`)
-  }
-}
-
-const contractSkill = read('skills/chief-contract/SKILL.md')
-check(
-  contractSkill.includes('回传约定') && contractSkill.includes('1,500'),
-  'chief-contract must state the 1,500-character worker report convention',
-)
-check(
-  contractSkill.includes('# 验收方式') && contractSkill.includes('不写或拿不准按独立验收'),
-  'chief-contract must include the acceptance mode and its independent default',
-)
-const verifySkill = read('skills/chief-verify/SKILL.md')
-check(
-  verifySkill.includes('2,000'),
-  'chief-verify must state the 2,000-character verifier report convention',
-)
-check(
-  verifySkill.includes('## 自验') && verifySkill.includes('## 独立验收'),
-  'chief-verify must document both self and independent verification',
-)
-check(
-  verifySkill.includes('没写或拿不准按独立验收'),
-  'chief-verify must default to independent verification when the mode is absent or uncertain',
-)
-check(
-  contractSkill.includes('.dsh/chief/.gitignore') && contractSkill.includes('git add -f .dsh/chief'),
-  'chief-contract must require the dossier .gitignore and the git staging rule',
-)
-
-// Dossier cleanup lifecycle. The coordinator follows these rules; the checks
-// keep the persona, skills and docs from drifting apart.
-for (const needle of [
-  '案卷清理',
-  '结案清过程证据',
-  '阶段收口',
-  '.dsh/chief/closures/',
-  '.dsh/chief/evidence/<mission-id>/',
-]) check(patch.includes(needle), `cordis.patch.yml persona is missing the dossier cleanup rule: ${needle}`)
-check(
-  patch.includes('其他删除仍先问'),
-  'cordis.patch.yml persona must keep other deletions behind user confirmation',
-)
-
-const handoverSkill = read('skills/chief-handover/SKILL.md')
-for (const needle of [
-  '### 结案清证据',
-  '### 阶段/项目收口',
-  'closures/<YYYY-MM-DD>-<phase>.md',
-  'test ! -e',
-  '唯一原始数据',
-]) check(handoverSkill.includes(needle), `chief-handover is missing the dossier cleanup rule: ${needle}`)
-
-check(
-  contractSkill.includes('唯一原始数据') && contractSkill.includes('结案后会'),
-  'chief-contract must say evidence is scratch and can hold neither the only source data nor the deliverable',
-)
-check(
-  verifySkill.includes('不要只写「详见') && verifySkill.includes('可复查落点'),
-  'chief-verify must make the receipt stand on its own after evidence cleanup',
-)
-for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md']) {
-  const text = read(doc)
-  check(
-    text.includes('Dossier cleanup') || text.includes('案卷清理'),
-    `${doc} must document dossier cleanup`,
-  )
-}
-
 for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md', 'docs/VERIFY.md']) {
   check(existsSync(join(root, doc)), `${doc} is missing`)
+}
+check(read('docs/DESIGN.md').includes('Timeline'), 'docs/DESIGN.md must describe the Timeline workflow')
+check(read('docs/VERIFY.md').includes('真机'), 'docs/VERIFY.md must retain a real-machine verification section')
+
+// Keep the scenario count quoted by both READMEs aligned with the test itself.
+const scenarioCount = read('scripts/guard.test.mjs').match(/console\.log\('CHIEF-GUARD-TEST-OK (\d+) scenarios'\)/)?.[1]
+check(Boolean(scenarioCount), 'guard.test.mjs must print CHIEF-GUARD-TEST-OK <n> scenarios')
+if (scenarioCount) {
+  for (const doc of ['README.md', 'README.zh.md']) {
+    check(read(doc).includes(`CHIEF-GUARD-TEST-OK ${scenarioCount} scenarios`), `${doc} quotes a stale guard scenario count`)
+  }
 }
 
 if (failures.length > 0) {

@@ -1,54 +1,62 @@
 # dsh-chief — 总管模式
 
-> 给 DeepSeek Harness 的 super-agent 会话模式（MVP）。你把结果交办，它负责办到可验收：**立契 → 派单 → 验收 → 交班**。
+> 给 DeepSeek Harness 的 super-agent 会话模式。**目标与 Timeline 管进度，worker 干活，验收后交付。**
 
 [English](README.md) · 适用于 DSH `>= 0.3.0-rc.2`
 
-## 它多出来的四样东西
+## 它做什么
 
 | 机制 | 落点 | 一句话 |
 |---|---|---|
-| 窄主编排 | `presets/chief/guard.mjs` | 主对话的工具面被机制性收窄。跑命令、读代码、搜网页、改项目文件都交给 worker。 |
-| 契约 | `chief-contract` 技能 | 多步/跨会话/要交付物的事，先写一份 `.dsh/chief/missions/<slug>.md`，冻结验收标准。 |
-| 验收 | `chief-verify` 技能 | 按风险分档：小件由总管自验，其余派没参与执行的 fresh subagent 逐条核对并给证据；未通过不算完成。 |
-| 交班 | `chief-handover` 技能 | 每次暂停把「停在哪 / 下一步 / 卡在 / 待决」写回任务文件；案卷 `ledger.md` 跨会话记住规矩、决定与教训；结案清过程证据，阶段收口并案卷。 |
+| 窄主编排 | `presets/chief/guard.mjs` | 主对话只读、派单、看进度；跑命令、读上下文、改项目文件都交给 worker。 |
+| 目标与任务表 | 原生 goal + Timeline | `create_goal` 记长目标；`timeline_tree` / `timeline_tasks` 拆交付物、记状态。 |
+| 验收 | 人格规则 + fresh subagent | 小件总管自验，其余独立验收；通过前不说「完成」。 |
+| 省上下文 | 工具上限 + worker 回传 | 只读需要的行段；worker 回传只给结果、证据、风险和下一步。 |
 
-对比：`standard` 自己干；`dsh-multitask` 把重活派出去；总管还要求「验收通过」与「下次接着走」。
+总管不要求你维护任务文档：当前目标和 Timeline 树就是工作状态。暂停时把下一步留在任务 note，不写交班条。
 
-**验收分级**（写进契约的「验收方式」；不写或拿不准按独立验收）：只有单个 worker、只动本地 1–2 个文件、可逆，不涉及对外/发布/花钱/删除/改配置/密钥，且每条标准都能用 `read` / `grep` / `glob` 直接核对的小件走**自验**（总管自己读产物与证据、逐条写回执）；多文件、代码行为变更、跨会话正式交付或判据要跑测试的走**独立验收**（fresh subagent）。自验失败照样返工；范围变大或拿不准就改独立验收。
+## 怎么用
 
-## 装好之后怎么用
+1. 在 **插件 → 更多 → Timeline** 启用 DSH 自带的 Timeline；它在当前 profile 默认替换 Todo。
+2. 新建会话，在模式选择器里选 **总管模式**（preset id `chief`）。
+3. 直接说你要的结果。
 
-1. 新建会话，在模式选择器里选 **总管模式**（preset id `chief`）。
-2. 直接说你要的结果，例如「把下一期山西专报准备好，先给我看，别发」。
-3. 主对话会先看 `.dsh/chief/ledger.md` 与未结任务。值得立项的请求会先写契约；一问一答的小事直接答。
-4. 交付前它会按风险验收：小件由总管自己按契约核对并留回执，其余派独立验收员；回给你「结果 + 验收证据 + 剩余风险 + 待你决定的事」。
+## 默认工作流
 
-案卷是工作区里的普通 Markdown，能看、能改、能删：
+1. 一问一答的短问题直接答，不建目标或任务树。
+2. 多步工作先看当前有没有合适的 Timeline 树，有就复用。没有时用 `timeline_tree` 建一棵：顶层是交付物，子任务是步骤；用 `timeline_tasks` 在开始、完成、阻塞、范围变化时更新，不逐轮抄写。
+3. 长目标（跨很多轮、等外部、需要系统继续推进）用 `create_goal` 写最终结果和完成线；普通多步任务只用 Timeline。两者不重复记同一份步骤。没有 Timeline 工具时才用 `todo_write` 回退。
+4. 开工前把「交付什么、怎么算完成」写进顶层任务说明或 worker brief。派 `subagent` 执行，brief 写清目标、输入、产物路径、边界、验收标准。
+5. 完成前验收：**自验**只限一个 worker、本地 1–2 个文件、可逆、不涉及对外/发布/花钱/删除/改配置/密钥，且每条标准都能用 `read` / `grep` / `glob` 直接核对；其余或拿不准走**独立验收**，派没参与执行的 fresh subagent 逐条核对 PASS/FAIL 与证据。未通过就返工，范围变大就升级验收。
+6. 验收结论与证据记进 Timeline 任务 note，再回给用户：结果、验收结论与证据位置、剩余风险、需要用户决定的事。
 
-```
-<workspace>/.dsh/chief/
-  .gitignore                一行 *，让 chief/ 连它自己一起被 git 忽略（第一次写案卷前建）
-  ledger.md                 长期规矩 / 已定的事 / 教训
-  missions/<slug>.md        每份任务的契约 + 进度 + 验收回执 + 交班条
-  closures/<日期>-<阶段>.md  阶段收口的一页摘要（替代已收口的 mission）
-  evidence/<mission-id>/    过程证据草稿；结案或收口后清理
-```
+## 默认不写案卷
 
-## 主对话保留的工具（0.3.0-rc.3 的 web Host 上实测 22 个）
+不建 mission、契约、ledger、验收回执、evidence 目录或收口摘要，也不默认创建 `.dsh/chief/`。只有两种例外：
 
-只读核对：`read` `grep` `glob`；委派：`subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `workflow`；回收：`job_list` `job_output` `job_kill`；交互与自管：`ask_user_question` `todo_write` `create_goal` `get_goal` `update_goal` `present` `skill`；案卷维护：`write` `edit`。
-保留集里还写了 `interrupt_agent` 与 `exit_plan_mode`，但 0.3.0-rc.3 没把它们注册成工具。
+- 用户明确说「记住」：把那一句写进 `.dsh/chief/notes.md`。
+- 确实要在新会话接着办：写 `.dsh/chief/next.md`，最多 10 行，只写结果、下一步、阻塞；用户在新会话说「继续」时再读。
 
-其余工具由 `guard.mjs` 在 agent 自己的 scope 上摘掉（可见集 − 保留集）；装了两套 MCP、cua 等插件后还会多摘 37 个（`bash` `apply_patch` `web_search` `web_fetch` `plugin_manager` 等）。同一 web Host 上实测：主对话 22 个，worker 30 个（含 `bash` 与 `wait_agent`）；worker 是同一 preset 下的兄弟 scope，保留完整工具面。
+第一次写 `.dsh/chief/**` 前先写 `.dsh/chief/.gitignore`（一行 `*`）。涉 git 的 worker brief 要求按明确路径 `git add`，禁止 `git add .`、`git add -A`、`git add -f .dsh/chief`，提交前确认暂存清单没有 `.dsh/`。
 
-**已知漏网**：`cua_run_code` 仍对主对话可见。`dsh-cua` 把它注册在 agent 的子 scope，`tools.restrict()` 摘不掉这种 scope-local 工具。本轮冒烟没有调用它；v1 要补。
+## 主对话保留的工具
 
-**派单不阻塞**：`wait_agent` 不在总管的工具面里（worker 仍有）。总管派完 `subagent` 后，还有别的事就接着做，没有就结束本回合；worker 完成会开启新回合。这期间用户发来的新消息照常被处理，不需要等 worker。
+白名单在 `presets/chief/guard.mjs`，按 agent 自己的 scope 收窄：
 
-## 上下文上限与 worker 回传约定
+- 只读核对：`read` `grep` `glob`
+- 派单：`subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `interrupt_agent` `workflow`
+- 后台恢复：`job_list` `job_output` `job_kill`
+- 进度：`timeline_tree` `timeline_tasks` `timeline_pull` `timeline_read` `timeline_reply`、`create_goal` `get_goal` `update_goal`、`todo_write`（回退）
+- 交互：`ask_user_question` `present` `skill` `exit_plan_mode`
+- 直接写文件：`write` `edit`，只用于上面两种备注例外
 
-`cordis.patch.yml` 给三个只读工具设了单次上限（preset 级配置，总管和同一 preset 下的 worker 都适用）：
+`wait_agent` 刻意不在白名单里：它会挡住主对话下一步入站消息。派完单还有独立的事就接着做，没有就结束回合；worker 完成会开新回合，期间照常处理用户消息。
+
+worker 是同一 preset 下的兄弟 scope，保留完整工具面。`write` / `edit` 只限备注例外是人格约束，不是路径级机制；工具面收窄是机制。已知 `cua_run_code` 在子 scope 注册，`tools.restrict()` 摘不掉。
+
+## 上下文上限与 worker 回传
+
+`cordis.patch.yml` 的配置同时作用于总管和同一 preset 的 worker：
 
 | 工具 | 配置 | 单次上限 |
 |---|---|---:|
@@ -56,45 +64,32 @@
 | `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 条 / 每条 1,000 字符 |
 | `glob` | `globMaxResults` | 60 条 |
 
-worker 读更长的文件时用 `offset` 分页续读，或用它自己的 `bash`。给 worker 的 brief 末尾固定附「回传约定」：最终回复 ≤1,500 字符（验收员 ≤2,000），只写结果 / 关键证据（路径:行号）/ 剩余风险 / 下一步；推导、原始输出和长论据写进证据文件，回传只给路径。详见 `chief-contract` 与 `chief-verify` 技能。
-
-## 案卷不进 git
-
-总管第一次写 `.dsh/chief/**` 前，会先写 `.dsh/chief/.gitignore`，内容只有一行 `*`。Git 会读它，并连它自己带整个 `chief/` 目录一起忽略：案卷不再出现在 `git status`，`git add .` / `git add -A` 也带不进提交；不用改仓库里受版本管理的 `.gitignore`，`.dsh/skills/` 等兄弟目录不受影响。
-
-涉 git 的 worker brief 会附：只按明确路径 `git add` 交付物；禁止 `git add .`、`git add -A`、`git add -f .dsh/chief`；提交前看 `git status --short` 与 `git diff --cached --name-only` 确认清单里没有 `.dsh/`。
-
-## 案卷清理
-
-案卷只长期留「还能影响下一步」的东西：ledger 与阶段摘要。单份任务验收通过并结案后，总管清掉 `.dsh/chief/evidence/<mission-id>/`；mission 文件留到阶段收口。验收回执直接写进 mission 文件，关键证据要给仓库文件:行号、交付物路径、commit，或验收命令与关键数值等可复查落点，不能只引用将被清理的 evidence 文件。worker brief 明确说明证据目录是一次性草稿，交付物与唯一原始数据不能只放那里。
-
-一个阶段或项目结束时，总管写一页 `.dsh/chief/closures/<YYYY-MM-DD>-<phase>.md`（每份已结案 mission 一行：结果、验收、交付物、遗留），把 ledger 压到仍有效的条目，再删已并入的 mission 与证据；未结案不碰。清理只限 `.dsh/chief/**`，拿不准就不删；总管没有 bash，删除由一个清理 worker 按显式路径清单执行。结案清证据是固定授权，其他删除仍先问用户。
+每个 worker brief 末尾附「回传约定」：最终回复 ≤1,500 字符（验收员 ≤2,000），只写结果、关键证据（路径:行号或命令与数值）、剩余风险、下一步；不复述过程。要读更多用 `offset` 续读，长输出交给 worker 自己处理。
 
 ## 安装与生效
 
 - 用 DSH 的 `plugin_manager` 的 `install_bundle`，target 指向本目录；或让总管对话代装。
-- 安装会挂进 `desktop` profile 的 bundle 层。新装的 preset 出现在**新建会话**的模式选择器里；已存在的会话保留它原来的组合。
-- 生效依赖 `agentPresets` 注册表（desktop/web profile 自带）。装载失败时该 preset 会留在名册里带诊断，不会静默消失。
-- 本 MVP 的 `cordis.patch.yml` 用绝对路径 `/Users/sugar/dsh-test/dsh-chief/...` 引用 guard 与 skills 目录；仓库整体搬走后要改这两处。
-
-## MVP 边界（明确没做的）
-
-- **没有自动注入**：新会话开头读 ledger 是主对话按人格指令做的第一次 `read`，不是宿主机钩子。`v1` 才会做宿主插件自动注入。
-- **没有 `/案卷`、`/待决` 命令，没有面板**：`v1`。
-- **没有批办到期自动推进**：`v2`。现在由 `ask_user_question` + 默认方案承载。
-- **`write/edit 只许改 .dsh/chief/**` 是人格约束**，不是路径级机制强制；工具面收窄本身是机制。
-- **没有专门的验收 worker provider**：独立验收是一个 fresh `subagent` + 固定的验收简报；小件由总管自验。
-
-这些边界都写在 `docs/DESIGN.md` 的「v0 为什么这样切」里。
+- 安装会挂进 `desktop` profile 的 bundle 层。新 preset 出现在**新建会话**的模式选择器里；已存在的会话保留原来的组合。
+- 生效依赖 `agentPresets` 注册表（desktop/web profile 自带）。装载失败时该 preset 留在名册里带诊断。
+- 本 MVP 的 `cordis.patch.yml` 用绝对路径 `/Users/sugar/dsh-test/dsh-chief/presets/chief/guard.mjs`；仓库搬走后改这一处。
+- Timeline 可由 profile 自带；没启用时总管退回 `todo_write`。preset 改动对新建会话生效，旧会话保留原组合；本次实测无需重启 app，新建会话即加载新人格。
 
 ## 验证
 
-- `npm run check`：静态检查（必需文件、patch 关键行、技能 frontmatter、guard `node --check`）+ 5 个 guard mock 场景。
-- 安装后用 `plugin_manager list_plugins` 确认 `preset-chief` 行为 `active`，并在新会话里做一次真机冒烟。
-- 实测记录见 `docs/VERIFY.md`。
+```sh
+npm run check
+# CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief
+# CHIEF-GUARD-TEST-OK 6 scenarios
+```
+
+检查覆盖 preset 关键项、Timeline 工具放行、回退、工具上限、已删技能无引用、guard 语法与 6 个 mock 场景。实测记录见 [docs/VERIFY.md](docs/VERIFY.md)。
+
+## 边界
+
+- 工作状态默认只在当前会话的目标/Timeline 里；新会话不会自动看到旧会话的树。要跨会话，用 fork，或只写一张 `next.md` 继续卡。
+- 没有自动定时推进，也没有 UI 面板或 `/待决` 命令。
+- 不默认记录长期记忆；只有用户明确说「记住」才写 `notes.md`。
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。`presets/chief/guard.mjs` 为本仓库独立实现，不含
-dsh-multitask 的代码，也不 import 它；只使用 DSH 0.3.0-rc.2 的 agent 事件、
-`tools.restrict` 与 agent-preset 注册表这几项公开扩展点。
+MIT，见 [LICENSE](LICENSE)。

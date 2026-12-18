@@ -1,101 +1,95 @@
 # dsh-chief — Chief of Staff mode
 
-> A super-agent session preset for DeepSeek Harness (MVP). You hand over an outcome; it carries the work to a verifiable finish: **contract → dispatch → verify → hand over**.
+> A super-agent session preset for DeepSeek Harness. **Goals and Timeline track the work, workers do it, verification gates delivery.**
 
 [中文](README.zh.md) · DSH `>= 0.3.0-rc.2`
 
-## What the mode adds
+## What it changes
 
-| Mechanism | Where it lives | In one line |
+| Mechanism | Where | One line |
 |---|---|---|
-| Narrow coordinator | `presets/chief/guard.mjs` | The main conversation's tool surface is reduced by a mechanism. Shell, code reading, web search and project edits are done by workers. |
-| Contract | `chief-contract` skill | Multi-step, cross-session or deliverable work starts with `.dsh/chief/missions/<slug>.md`; acceptance criteria are frozen first. |
-| Verification | `chief-verify` skill | Risk-tiered: small items are self-verified by the coordinator; everything else gets a fresh subagent that did not execute the work. No verified pass, no "done". |
-| Handover | `chief-handover` skill | Before any pause the mission file gets where we stopped / next / blocked / open questions; `ledger.md` remembers rules, decisions and lessons across sessions; closing clears scratch evidence and phase close folds the dossier. |
+| Narrow coordination | `presets/chief/guard.mjs` | The main conversation reads, dispatches and checks progress; shell, code reading and project edits go to workers. |
+| Goals and task list | Native goal + Timeline | `create_goal` holds long-running outcomes; `timeline_tree` / `timeline_tasks` split deliverables and record status. |
+| Verification | Persona + fresh subagent | Small items are self-checked; everything else gets independent verification. No pass, no "done". |
+| Context economy | Tool caps + worker reports | Read only needed line ranges; worker reports carry results, evidence, risks and next steps. |
 
-How it differs: `standard` does the work itself; `dsh-multitask` delegates heavy work; the chief also demands verified acceptance and a continuation line for the next session.
-
-**Acceptance tiers** (written into the contract as `验收方式`; missing or uncertain means independent): only items with a single worker, 1–2 local files touched, reversible, no external send/publish/spend/delete/config/key involvement, and every criterion directly checkable with `read` / `grep` / `glob` use **self-verification** (the coordinator reads the artifact and evidence and writes the receipt). Multiple files, behavioral code changes, formal cross-session deliverables, or criteria needing tests use **independent verification** (fresh subagent). A failed self-check is reworked like any failure; if scope grows or is uncertain, switch to independent.
+The coordinator does not ask you to maintain task documents: the current goal and Timeline tree are the working state. A pause records the next step in the task note, not in a handover file.
 
 ## Using it
 
-1. Start a new session and pick **总管模式** (preset id `chief`) in the mode selector.
-2. State the outcome, e.g. "get the next Shanxi report ready, show me first, don't send".
-3. The coordinator first reads `.dsh/chief/ledger.md` and open missions. Work worth a contract gets one; a one-turn question is answered directly.
-4. Before delivery it picks the verification tier: small items are checked by the coordinator itself with a receipt; everything else gets an independent verifier. You get result, verification evidence, remaining risk and decisions waiting on you.
+1. Enable DSH's built-in Timeline under **Plugins → More → Timeline**; it replaces Todo by default in this profile.
+2. Start a new session and pick **总管模式** (preset id `chief`) in the mode selector.
+3. State the outcome you want.
 
-The dossier is plain Markdown in your workspace — readable, editable, deletable:
+## Default work loop
 
-```
-<workspace>/.dsh/chief/
-  .gitignore                one line `*`; makes git ignore chief/ including itself (created before the first dossier write)
-  ledger.md                 standing rules / settled decisions / lessons
-  missions/<slug>.md        contract + progress + verification receipt + handover
-  closures/<date>-<phase>.md  one-page phase summary (replaces folded missions)
-  evidence/<mission-id>/    scratch evidence; removed on mission or phase close
-```
+1. Answer a one-turn question directly; do not create a goal or tree for it.
+2. For multi-step work, reuse a suitable Timeline tree if one exists. Otherwise create one with `timeline_tree`: top-level tasks are deliverables, subtasks are steps. Use `timeline_tasks` when work starts, finishes, blocks or changes scope; do not rewrite it every turn.
+3. For a long-running objective (many turns, external waits, automatic continuation), use `create_goal` to state the final result and completion line. Ordinary multi-step work uses Timeline only. Do not duplicate the steps across both. Fall back to `todo_write` only when Timeline tools are unavailable.
+4. Before starting, put "what to deliver, what counts as done" in the top-level task description or the worker brief. Dispatch a `subagent` with goal, inputs, artifact path, boundaries and acceptance criteria.
+5. Verify before saying done. **Self-check** is limited to one worker, 1–2 local files, reversible, no external send/publish/spend/delete/config/keys, with every criterion directly checkable by `read` / `grep` / `glob`. Everything else, or anything uncertain, gets **independent verification**: a fresh subagent that did not execute the work checks each criterion and returns PASS/FAIL with evidence. Failed work goes back; if scope grows, upgrade verification.
+6. Record the verdict and evidence in the Timeline task note, then reply with: result, verification verdict and evidence location, remaining risks, decisions awaiting the user.
 
-## Tools kept for the coordinator (measured: 22 on the 0.3.0-rc.3 web Host)
+## No dossier by default
 
-Read-only checks: `read` `grep` `glob`. Delegation: `subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `workflow`. Collection: `job_list` `job_output` `job_kill`. Interaction and self-management: `ask_user_question` `todo_write` `create_goal` `get_goal` `update_goal` `present` `skill`. Dossier upkeep: `write` `edit`.
-The keep set also names `interrupt_agent` and `exit_plan_mode`, but 0.3.0-rc.3 does not register them as tools.
+Do not create missions, contracts, ledgers, acceptance receipts, evidence directories or closure summaries, and do not create `.dsh/chief/` by default. Two exceptions only:
 
-`guard.mjs` removes the remaining tools on the agent's own scope (visible set − keep set); with both MCP families, cua and other plugins installed that is 37 names (`bash` `apply_patch` `web_search` `web_fetch` `plugin_manager` among them). On the same web Host: 22 for the coordinator, 30 for a worker (including `bash` and `wait_agent`). Workers are sibling scopes under the same preset and keep the full tool surface.
+- The user explicitly says "remember": append that sentence to `.dsh/chief/notes.md`.
+- Work truly has to continue in a new session: write `.dsh/chief/next.md` in at most 10 lines with result, next step and blockers. Read it when the user says "continue" in that new session.
 
-**Known leak**: `cua_run_code` is still visible to the coordinator. `dsh-cua` registers it on a child scope of the agent; `tools.restrict()` cannot remove that scope-local tool. The smoke run did not call it; fix in v1.
+Before the first write under `.dsh/chief/**`, create `.dsh/chief/.gitignore` containing `*`. For git tasks, the worker brief requires explicit-path `git add` only and forbids `git add .`, `git add -A` and `git add -f .dsh/chief`; confirm no `.dsh/` entry is staged before committing.
 
-**Dispatching does not block**: `wait_agent` is not in the coordinator's roster (workers still have it). After starting a `subagent`, the chief does independent work if there is any, otherwise it ends the turn; worker completion starts a new turn. User messages that arrive in the meantime are handled normally, without waiting for the worker.
+## Tools kept for the coordinator
 
-## Context caps and the worker report convention
+The whitelist in `presets/chief/guard.mjs` narrows each agent's own scope:
 
-`cordis.patch.yml` caps three read-only tools per call (preset-level: the coordinator and workers under the same preset share the caps):
+- Read-only checks: `read` `grep` `glob`
+- Delegation: `subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `interrupt_agent` `workflow`
+- Background recovery: `job_list` `job_output` `job_kill`
+- Progress: `timeline_tree` `timeline_tasks` `timeline_pull` `timeline_read` `timeline_reply`, `create_goal` `get_goal` `update_goal`, and `todo_write` as fallback
+- Interaction: `ask_user_question` `present` `skill` `exit_plan_mode`
+- Direct writes: `write` `edit`, for the two optional-file exceptions above only
 
-| Tool | Config | Per-call cap |
+`wait_agent` is deliberately absent: it blocks the coordinator's next inbox input. After dispatching, do anything independent that remains, then end the turn; a worker completion starts a new turn, and user messages are handled meanwhile.
+
+Workers are sibling scopes under the same preset and keep the full tool surface. Limiting `write` / `edit` to the note exceptions is a persona rule, not path enforcement; tool-surface narrowing is enforced by the guard. Known leak: `cua_run_code` is registered on a child scope and `tools.restrict()` cannot remove it.
+
+## Context caps and worker reports
+
+The `cordis.patch.yml` settings apply to the coordinator and workers in the same preset:
+
+| Tool | Setting | Per-call cap |
 |---|---|---:|
-| `read` | `readLimit` / `readMaxBytes` | 200 lines / 8,000 characters |
-| `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 matches / 1,000 characters per line |
+| `read` | `readLimit` / `readMaxBytes` | 200 lines / 8,000 chars |
+| `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 matches / 1,000 chars each |
 | `glob` | `globMaxResults` | 60 paths |
 
-Workers reading a longer file page with `offset` or use their `bash`. Every brief ends with the report convention: reply ≤1,500 characters (verifiers ≤2,000) with only result / key evidence (path:line) / remaining risk / next step; put reasoning, raw output and long arguments in the evidence file and cite its path. See the `chief-contract` and `chief-verify` skills.
+Every worker brief ends with the report convention: final reply ≤1,500 chars (verifiers ≤2,000), with only result, key evidence (path:line or command and value), remaining risks and next step; no process narration. Use `offset` for more reads; the worker handles its own long output.
 
-## Keeping the dossier out of git
+## Install and activate
 
-Before its first write under `.dsh/chief/**`, the chief writes `.dsh/chief/.gitignore` containing a single line `*`. Git reads it and ignores the whole `chief/` directory, including the `.gitignore` file itself: the dossier disappears from `git status`, and `git add .` / `git add -A` cannot stage it. No change to the repository's tracked `.gitignore` is needed, and sibling paths such as `.dsh/skills/` are unaffected.
+- Install this directory as a bundle with DSH `plugin_manager`'s `install_bundle`, or ask the chief conversation to install it.
+- Installation adds it to the `desktop` profile's bundle layer. The preset appears in the mode selector for **new sessions**; existing sessions keep their current composition.
+- Activation depends on the `agentPresets` registry, which desktop/web profiles include. A failed load leaves the preset listed with diagnostics.
+- This local MVP wires its guard by absolute path in `cordis.patch.yml`: `/Users/sugar/dsh-test/dsh-chief/presets/chief/guard.mjs`. Change that one path if the repository moves.
+- Timeline ships with DSH as an optional plugin; without it the chief falls back to `todo_write`. Preset changes apply to new sessions; existing sessions keep their composition. In this test a new session loaded the revised persona without restarting the app.
 
-Briefs for git-related work carry: stage only explicit deliverable paths with `git add`; never `git add .`, `git add -A`, or `git add -f .dsh/chief`; before committing, check `git status --short` and `git diff --cached --name-only` for `.dsh/`.
+## Verify
 
-## Dossier cleanup
+```sh
+npm run check
+# CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief
+# CHIEF-GUARD-TEST-OK 6 scenarios
+```
 
-The dossier keeps only what can still affect the next step: the ledger and phase summaries. Once a mission has passed verification and is closed, the chief removes its `.dsh/chief/evidence/<mission-id>/` directory; the mission file stays until phase close. The verification receipt lives in the mission file itself, with reproducible anchors (repo path:line, deliverable path, commit, or check command and value); it must not point only at evidence that is about to be deleted. Worker briefs say the evidence directory is scratch and may not hold the only copy of source data or a deliverable.
+The checks cover preset anchors, Timeline tool retention, the Todo fallback, context caps, absence of removed skills, guard syntax and 6 mock scenarios. Measurements are in [docs/VERIFY.md](docs/VERIFY.md).
 
-When a phase or project ends, the chief writes a one-page `.dsh/chief/closures/<YYYY-MM-DD>-<phase>.md` (one line per closed mission: result, verification, deliverables, leftovers), prunes the ledger to entries that still apply, then deletes the folded mission files and their evidence. Open missions are untouched. Cleanup is limited to explicit paths under `.dsh/chief/**`; if in doubt, keep. The coordinator has no bash: a cleanup worker deletes the explicit path list. Cleaning a closed mission's evidence is standing authorization; other deletions still ask first.
+## Limits
 
-## Install and reload
-
-- Install with DSH `plugin_manager` action `install_bundle`, target this directory; or ask the chief conversation to do it.
-- This adds the bundle layer to the `desktop` profile. The new preset appears in the mode selector for **new sessions**; existing sessions keep their composition.
-- Requires the `agentPresets` registry (present in desktop/web profiles). A failed load stays on the roster with a diagnostic rather than disappearing silently.
-- This MVP's `cordis.patch.yml` references the guard and skills directory by absolute path `/Users/sugar/dsh-test/dsh-chief/...`; update those two references if the repository moves.
-
-## MVP limits (explicitly not done)
-
-- **No automatic injection**: reading the ledger at session start is the coordinator's first `read`, driven by its persona, not a host hook. That is v1.
-- **No `/dossier` or `/pending` commands, no panel**: v1.
-- **No timers that execute defaults**: v2. `ask_user_question` plus a stated default carries this for now.
-- **`write/edit` only under `.dsh/chief/**` is a persona rule**, not a path-enforced mechanism; the narrowed tool roster is a mechanism.
-- **No dedicated verifier worker provider**: independent verification uses a fresh `subagent` with a fixed brief; small items are self-verified by the coordinator.
-
-See `docs/DESIGN.md` for why v0 is cut this way.
-
-## Verification
-
-- `npm run check`: static checks (required files, key patch lines, skill frontmatter, guard `node --check`) plus 5 mocked guard scenarios.
-- After install, `plugin_manager list_plugins` should show the `preset-chief` row active; then a live smoke test in a fresh session.
-- Measured record: `docs/VERIFY.md`.
+- Working state lives in the current session's goal/Timeline; a new session does not automatically see an old tree. Use a fork, or write the single `next.md` note.
+- No timed auto-advance, UI panel or custom commands.
+- No persistent memory by default; write `notes.md` only when the user explicitly says "remember".
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `presets/chief/guard.mjs` is an independent
-implementation in this repository. It contains no dsh-multitask code and does
-not import it; it only uses DSH 0.3.0-rc.2's agent events, `tools.restrict`,
-and the agent-preset registry.
+MIT, see [LICENSE](LICENSE).

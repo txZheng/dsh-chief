@@ -1,13 +1,12 @@
 {
   "name": "dsh-chief",
-  "version": "0.2.0",
-  "description": "总管模式（Super-agent）：对结果负责的 DSH 会话模式。窄主编排、案卷、契约、独立验收与交班。",
+  "version": "0.3.0",
+  "description": "总管模式（Super-agent）：对结果负责的 DSH 会话模式。原生目标与 Timeline 管进度，窄主编排，轻量验收。",
   "license": "MIT",
   "type": "module",
   "files": [
     "cordis.patch.yml",
     "presets",
-    "skills",
     "scripts",
     "README.md",
     "README.zh.md"
@@ -15,10 +14,6 @@
   "scripts": {
     "check": "node scripts/check.mjs && node scripts/guard.test.mjs",
     "test": "node scripts/guard.test.mjs"
-  },
-  "exports": {
-    "./package.json": "./package.json",
-    "./presets/chief/coordinator-guard.mjs": "./presets/chief/coordinator-guard.mjs"
   },
   "engines": {
     "node": ">=20"
