@@ -26,8 +26,9 @@
 ```
 <workspace>/.dsh/chief/
   ledger.md             长期规矩 / 已定的事 / 教训；一行一条，带日期
-  ledger-archive.md     超 120 行时的归档（可选）
-  missions/<slug>.md    契约 + 进度 + 验收回执 + 交班条
+  missions/<slug>.md    契约 + 进度 + 验收回执 + 交班条（阶段收口前保留）
+  closures/<日期>-<phase>.md  阶段收口的一页摘要
+  evidence/<mission-id>/ 过程证据草稿（结案 / 收口时清理）
 ```
 
 任务 `status`：`active`（在办）→ `waiting`（等用户/外部）→ `verifying`（待验收）→ `done` / `cancelled`；卡住写 `blocked`。
@@ -70,6 +71,13 @@
 - 风险：`.dsh/chief/**` 在工作区里，未忽略时 `git status` 显示 `?? .dsh/`，`git add -A` 会把案卷带进提交。
 - 方案：第一次写 `.dsh/chief/**` 前，先写 `.dsh/chief/.gitignore`，内容一行 `*`；Git 连该文件带整个 `chief/` 目录一起忽略。本地生效、不改仓库的 `.gitignore`、`.dsh/skills/` 等兄弟目录不受影响。
 - 闸门：涉 git 的 worker brief 要求只按明确路径 `git add`；禁止 `git add .` / `git add -A` / `git add -f .dsh/chief`；提交前查 `git status --short` 与 `git diff --cached --name-only` 没有 `.dsh/`。写进人格硬规矩第 8 条与 `chief-contract`。
+
+### 案卷清理（2026-12-18）
+
+- 现状实测：`/Users/sugar/功率预测/.dsh/chief` 共 762 个文件、约 53 MB；其中 `evidence/` 747 个文件、约 53 MB（占文件数 98.0%、体积 99.7%）；13 份 mission 全为 `done`，`missions/` 约 136 KB、`ledger.md` 约 12 KB。占地方的是结案后的过程证据，不是任务契约。
+- 生命周期：任务 `done`（验收回执、结案行写完，值得留的教训进 ledger）后删 `.dsh/chief/evidence/<mission-id>/`；mission 文件留到阶段收口。回执要能独立成立：写仓库文件:行号、交付物路径、commit，或验收命令与关键数值，不能只指向要删的 evidence；evidence 是一次性草稿，worker brief 明说交付物与唯一原始数据不能只放那里。
+- 阶段/项目收口：写一页 `.dsh/chief/closures/<YYYY-MM-DD>-<phase>.md`（每份已结案 mission 一行：结果、验收 N/N、交付物、遗留），ledger 只留仍有效的规矩/决定/教训，再删已并入的 mission 与 evidence；未结案不碰。
+- 授权与执行：清理只限 `.dsh/chief/**` 内列明的路径，拿不准就保留；总管没有 bash，删除由一个短清理 worker 按显式清单执行，回传 `test ! -e` 与文件数/体积。结案清证据是固定授权，其他删除仍先问用户。写进人格硬规矩第 9 条、三份技能、双 README 与 `scripts/check.mjs`。
 
 ## 下一步（不在 v0）
 

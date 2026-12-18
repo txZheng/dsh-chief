@@ -171,3 +171,28 @@ v1 要补一个针对 cua 子 scope 的限制或给 cua 的 preset 分支加 chi
 - 自验：worker 回报后，总管自己调用 `glob`（seq 128）、`read`（133）、`grep '^chief-ok-20261217$'`（138）与 `grep '^$'`（143，无匹配）；随后 `edit` 写回 `status: done`、勾选 A1/A2、写「验收回执：自验；验收员：总管；PASS 2/2」与交班条、结案行，最后 `read` 复核契约（seq 171）。
 - 产物：`.dsh/chief/smoke/chief-resend-20261217.txt` 为 18 字节 `chief-ok-20261217\n`；最终回复在 4 行内给出结果、验收方式与证据位置、剩余风险、待决。
 - 未触发项：`readMaxBytes` 8,000 字符与 `grepMaxLineBytes` 1,000 字符未遇到超限输入；独立验收分支（多文件/代码改动）与涉 git worker 的禁止参数本轮未跑。`dsh-test` 不是 git 仓库，忽略规则的实际 `git status` 效果在临时 git 仓库验证（见第 10 节）。
+
+## 12. 2026-12-18：案卷清理约束 [measured；未做真机复测]
+
+起因：用户问「一个项目或阶段完成后 chief 会留下很多文档，是不是应该有清理约束」，并选定口径 A：结案清证据，阶段收口并案卷。
+
+现状实测（`/Users/sugar/功率预测/.dsh/chief`）：762 个文件、约 53 MB；`evidence/` 747 个文件、54,316 KB，占总文件数 98.0%、占体积 99.7%；`missions/` 13 份全为 `done`（约 136 KB），`ledger.md` 约 12 KB。本次只加规则，未删除该目录的任何文件。
+
+改动：
+
+- `cordis.patch.yml` 人格硬规矩 9：结案清过程证据、阶段收口写一页摘要并删已并入的 mission 与证据；回执要能独立复查；清理只限 `.dsh/chief/**` 内列明路径；其他删除仍先问。
+- `chief-handover`：新增「结案清证据」「阶段/项目收口」；旧证据目录名可能省日期前缀，先 `glob` 看实际目录；删除由清理 worker 按显式清单执行，回传 `test ! -e` 与文件数/体积；账本过期条目不再堆 archive。
+- `chief-contract`：证据目录统一为 `.dsh/chief/evidence/<mission-id>/`；回传约定与说明写明它是结案后会删的草稿，交付物与唯一原始数据不能只放那里。
+- `chief-verify`：验收回执要能独立成立，逐条证据写可复查落点（仓库文件:行号、交付物路径、commit，或命令与关键数值），不能只写「详见 evidence/…」；PASS 写完结案行后按 `chief-handover` 清理。
+- `scripts/check.mjs`：加人格、三份技能、双 README 与 DESIGN 的清理规则断言；README 双语与 DESIGN 同步，文件树补 `closures/` 与 `evidence/`、去掉 `ledger-archive.md`。
+
+静态验证：
+
+- 新增断言先红：`npm run check` exit 1，失败项全是缺清理规则的关键词；实现后 exit 0，`CHIEF-CHECK-OK`、`CHIEF-GUARD-TEST-OK 5 scenarios`。
+- PyYAML 解析 `cordis.patch.yml` 成功，人格 2,392 字符，含「9. 案卷清理」；`git diff --check` exit 0。
+
+未验到：
+
+- 未开新的 chief 会话做真机复测：没有触发「结案 → 派清理 worker → task 文件、ledger 与 evidence 的清理」完整流程，也没有阶段收口样例。
+- 这是人格 + 技能 + 静态检查约束，没有守卫层强制；清理 worker 的删除正确性只有规则，不靠本轮脚本实测。
+- 现有的 53 MB 证据未清理；要清需用户明确说收口，并按新规则先补可独立复查的回执与摘要。

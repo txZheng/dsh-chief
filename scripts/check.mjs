@@ -110,6 +110,45 @@ check(
   'chief-contract must require the dossier .gitignore and the git staging rule',
 )
 
+// Dossier cleanup lifecycle. The coordinator follows these rules; the checks
+// keep the persona, skills and docs from drifting apart.
+for (const needle of [
+  '案卷清理',
+  '结案清过程证据',
+  '阶段收口',
+  '.dsh/chief/closures/',
+  '.dsh/chief/evidence/<mission-id>/',
+]) check(patch.includes(needle), `cordis.patch.yml persona is missing the dossier cleanup rule: ${needle}`)
+check(
+  patch.includes('其他删除仍先问'),
+  'cordis.patch.yml persona must keep other deletions behind user confirmation',
+)
+
+const handoverSkill = read('skills/chief-handover/SKILL.md')
+for (const needle of [
+  '### 结案清证据',
+  '### 阶段/项目收口',
+  'closures/<YYYY-MM-DD>-<phase>.md',
+  'test ! -e',
+  '唯一原始数据',
+]) check(handoverSkill.includes(needle), `chief-handover is missing the dossier cleanup rule: ${needle}`)
+
+check(
+  contractSkill.includes('唯一原始数据') && contractSkill.includes('结案后会'),
+  'chief-contract must say evidence is scratch and can hold neither the only source data nor the deliverable',
+)
+check(
+  verifySkill.includes('不要只写「详见') && verifySkill.includes('可复查落点'),
+  'chief-verify must make the receipt stand on its own after evidence cleanup',
+)
+for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md']) {
+  const text = read(doc)
+  check(
+    text.includes('Dossier cleanup') || text.includes('案卷清理'),
+    `${doc} must document dossier cleanup`,
+  )
+}
+
 for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md', 'docs/VERIFY.md']) {
   check(existsSync(join(root, doc)), `${doc} is missing`)
 }

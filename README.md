@@ -11,7 +11,7 @@
 | Narrow coordinator | `presets/chief/guard.mjs` | The main conversation's tool surface is reduced by a mechanism. Shell, code reading, web search and project edits are done by workers. |
 | Contract | `chief-contract` skill | Multi-step, cross-session or deliverable work starts with `.dsh/chief/missions/<slug>.md`; acceptance criteria are frozen first. |
 | Verification | `chief-verify` skill | Risk-tiered: small items are self-verified by the coordinator; everything else gets a fresh subagent that did not execute the work. No verified pass, no "done". |
-| Handover | `chief-handover` skill | Before any pause the mission file gets where we stopped / next / blocked / open questions; `ledger.md` remembers rules, decisions and lessons across sessions. |
+| Handover | `chief-handover` skill | Before any pause the mission file gets where we stopped / next / blocked / open questions; `ledger.md` remembers rules, decisions and lessons across sessions; closing clears scratch evidence and phase close folds the dossier. |
 
 How it differs: `standard` does the work itself; `dsh-multitask` delegates heavy work; the chief also demands verified acceptance and a continuation line for the next session.
 
@@ -30,8 +30,9 @@ The dossier is plain Markdown in your workspace — readable, editable, deletabl
 <workspace>/.dsh/chief/
   .gitignore                one line `*`; makes git ignore chief/ including itself (created before the first dossier write)
   ledger.md                 standing rules / settled decisions / lessons
-  ledger-archive.md         overflow archive (optional)
   missions/<slug>.md        contract + progress + verification receipt + handover
+  closures/<date>-<phase>.md  one-page phase summary (replaces folded missions)
+  evidence/<mission-id>/    scratch evidence; removed on mission or phase close
 ```
 
 ## Tools kept for the coordinator (measured: 22 on the 0.3.0-rc.3 web Host)
@@ -62,6 +63,12 @@ Workers reading a longer file page with `offset` or use their `bash`. Every brie
 Before its first write under `.dsh/chief/**`, the chief writes `.dsh/chief/.gitignore` containing a single line `*`. Git reads it and ignores the whole `chief/` directory, including the `.gitignore` file itself: the dossier disappears from `git status`, and `git add .` / `git add -A` cannot stage it. No change to the repository's tracked `.gitignore` is needed, and sibling paths such as `.dsh/skills/` are unaffected.
 
 Briefs for git-related work carry: stage only explicit deliverable paths with `git add`; never `git add .`, `git add -A`, or `git add -f .dsh/chief`; before committing, check `git status --short` and `git diff --cached --name-only` for `.dsh/`.
+
+## Dossier cleanup
+
+The dossier keeps only what can still affect the next step: the ledger and phase summaries. Once a mission has passed verification and is closed, the chief removes its `.dsh/chief/evidence/<mission-id>/` directory; the mission file stays until phase close. The verification receipt lives in the mission file itself, with reproducible anchors (repo path:line, deliverable path, commit, or check command and value); it must not point only at evidence that is about to be deleted. Worker briefs say the evidence directory is scratch and may not hold the only copy of source data or a deliverable.
+
+When a phase or project ends, the chief writes a one-page `.dsh/chief/closures/<YYYY-MM-DD>-<phase>.md` (one line per closed mission: result, verification, deliverables, leftovers), prunes the ledger to entries that still apply, then deletes the folded mission files and their evidence. Open missions are untouched. Cleanup is limited to explicit paths under `.dsh/chief/**`; if in doubt, keep. The coordinator has no bash: a cleanup worker deletes the explicit path list. Cleaning a closed mission's evidence is standing authorization; other deletions still ask first.
 
 ## Install and reload
 

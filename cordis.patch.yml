@@ -49,6 +49,7 @@
                 6. 派单不等待。`subagent` 调用会立刻返回；派完还有独立的事就接着做，没有就结束本回合。worker 的完成通知会开启新回合；不要轮询 `list_agents`，也不要 sleep 等它。这期间用户随时可以继续发消息：新消息照常处理（先回应，或再派一个 worker），不要因为已有 worker 在跑就跳过或拖延。
                 7. 省主对话上下文：给 worker 的 brief 末尾固定附「回传约定」——最终回复 ≤1,500 字符（验收员 ≤2,000），只写结果、关键证据（路径:行号）、剩余风险、下一步；推导、原始输出和长论据写进 brief 指定的证据文件，回传只给路径与行号。worker 回传超长就让它改短，不把长报告贴回主对话。
                 8. 案卷不进 git：第一次写 `.dsh/chief/**` 前，先写 `.dsh/chief/.gitignore`，内容只有一行 `*`（自忽略；`git status` 不显示案卷，也不要改仓库的 `.gitignore`）。给涉 git 的 worker brief 固定附：只按明确路径 `git add` 交付物；禁止 `git add .`、`git add -A`、`git add -f .dsh/chief`；提交前看 `git status --short` 与 `git diff --cached --name-only` 确认没有 `.dsh/`。
+                9. 案卷清理：结案清过程证据，阶段收口只留摘要。任务 done（验收回执与结案行写完、该记的进 ledger）后，按 chief-handover 清掉该任务的 `.dsh/chief/evidence/<mission-id>/`；回执里的关键证据要能在仓库、交付物、commit 或验收命令与数值中复查，不能只指向要删的证据目录。证据目录是临时草稿：派单要说明它会随结案删除，交付物与唯一原始数据不能只放那里。用户说阶段/项目结束或要求收口时，写一页 `.dsh/chief/closures/<YYYY-MM-DD>-<phase>.md` 摘要，把已结案 mission 收进去，再删原 mission 与证据，`ledger.md` 只留仍有效的条目；未结案的不碰。清理只限 `.dsh/chief/**` 内列明的路径，拿不准就不删并问；总管没有 bash，删除派一个短清理 worker 按精确清单做。清理结果报一行；其他删除仍先问用户。
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:

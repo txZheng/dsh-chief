@@ -11,7 +11,7 @@
 | 窄主编排 | `presets/chief/guard.mjs` | 主对话的工具面被机制性收窄。跑命令、读代码、搜网页、改项目文件都交给 worker。 |
 | 契约 | `chief-contract` 技能 | 多步/跨会话/要交付物的事，先写一份 `.dsh/chief/missions/<slug>.md`，冻结验收标准。 |
 | 验收 | `chief-verify` 技能 | 按风险分档：小件由总管自验，其余派没参与执行的 fresh subagent 逐条核对并给证据；未通过不算完成。 |
-| 交班 | `chief-handover` 技能 | 每次暂停把「停在哪 / 下一步 / 卡在 / 待决」写回任务文件；案卷 `ledger.md` 跨会话记住规矩、决定与教训。 |
+| 交班 | `chief-handover` 技能 | 每次暂停把「停在哪 / 下一步 / 卡在 / 待决」写回任务文件；案卷 `ledger.md` 跨会话记住规矩、决定与教训；结案清过程证据，阶段收口并案卷。 |
 
 对比：`standard` 自己干；`dsh-multitask` 把重活派出去；总管还要求「验收通过」与「下次接着走」。
 
@@ -30,8 +30,9 @@
 <workspace>/.dsh/chief/
   .gitignore                一行 *，让 chief/ 连它自己一起被 git 忽略（第一次写案卷前建）
   ledger.md                 长期规矩 / 已定的事 / 教训
-  ledger-archive.md         账本溢出时归档（可选）
   missions/<slug>.md        每份任务的契约 + 进度 + 验收回执 + 交班条
+  closures/<日期>-<阶段>.md  阶段收口的一页摘要（替代已收口的 mission）
+  evidence/<mission-id>/    过程证据草稿；结案或收口后清理
 ```
 
 ## 主对话保留的工具（0.3.0-rc.3 的 web Host 上实测 22 个）
@@ -62,6 +63,12 @@ worker 读更长的文件时用 `offset` 分页续读，或用它自己的 `bash
 总管第一次写 `.dsh/chief/**` 前，会先写 `.dsh/chief/.gitignore`，内容只有一行 `*`。Git 会读它，并连它自己带整个 `chief/` 目录一起忽略：案卷不再出现在 `git status`，`git add .` / `git add -A` 也带不进提交；不用改仓库里受版本管理的 `.gitignore`，`.dsh/skills/` 等兄弟目录不受影响。
 
 涉 git 的 worker brief 会附：只按明确路径 `git add` 交付物；禁止 `git add .`、`git add -A`、`git add -f .dsh/chief`；提交前看 `git status --short` 与 `git diff --cached --name-only` 确认清单里没有 `.dsh/`。
+
+## 案卷清理
+
+案卷只长期留「还能影响下一步」的东西：ledger 与阶段摘要。单份任务验收通过并结案后，总管清掉 `.dsh/chief/evidence/<mission-id>/`；mission 文件留到阶段收口。验收回执直接写进 mission 文件，关键证据要给仓库文件:行号、交付物路径、commit，或验收命令与关键数值等可复查落点，不能只引用将被清理的 evidence 文件。worker brief 明确说明证据目录是一次性草稿，交付物与唯一原始数据不能只放那里。
+
+一个阶段或项目结束时，总管写一页 `.dsh/chief/closures/<YYYY-MM-DD>-<phase>.md`（每份已结案 mission 一行：结果、验收、交付物、遗留），把 ledger 压到仍有效的条目，再删已并入的 mission 与证据；未结案不碰。清理只限 `.dsh/chief/**`，拿不准就不删；总管没有 bash，删除由一个清理 worker 按显式路径清单执行。结案清证据是固定授权，其他删除仍先问用户。
 
 ## 安装与生效
 
