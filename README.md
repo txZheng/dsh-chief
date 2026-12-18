@@ -64,7 +64,7 @@ The `cordis.patch.yml` settings apply to the coordinator and workers in the same
 | `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 matches / 1,000 chars each |
 | `glob` | `globMaxResults` | 60 paths |
 
-Every worker brief ends with the report convention: final reply ≤1,500 chars (verifiers ≤2,000), with only result, key evidence (path:line or command and value), remaining risks and next step; no process narration. Use `offset` for more reads; the worker handles its own long output.
+Every worker brief ends with the report convention: only the result, key evidence (path:line or command and value), remaining risks and next step; no process narration. There is no reply length cap: include what the evidence requires, and do not rewrite repeatedly or drop evidence to fit a length. Use `offset` for more reads; the worker handles its own long output.
 
 ## Install and activate
 

@@ -41,7 +41,7 @@ for (const tool of ['timeline_tree', 'timeline_tasks', 'timeline_pull', 'timelin
 check(patch.includes('todo_write'), 'cordis.patch.yml persona must keep the Todo fallback')
 check(patch.includes('没有 Timeline 工具时'), 'cordis.patch.yml persona must scope todo_write to the no-Timeline fallback')
 
-// Workflow anchors: goal + Timeline, optional notes only, concise verification and worker reports.
+// Workflow anchors: goal + Timeline, optional notes only, structured verification and worker reports.
 for (const needle of [
   'Timeline',
   'timeline_tree',
@@ -52,12 +52,23 @@ for (const needle of [
   '.dsh/chief/next.md',
   '.dsh/chief/.gitignore',
   '回传约定',
-  '1,500',
-  '2,000',
+  '不设字数上限',
+  '不为压缩字数反复改写或删证据',
   '自验',
   '独立验收',
   '不要轮询',
 ]) check(patch.includes(needle), `cordis.patch.yml persona is missing workflow rule: ${needle}`)
+
+// Worker reports carry evidence, not a character quota: a hard cap made workers
+// rewrite and re-count their replies instead of finishing the investigation.
+for (const forbidden of ['1,500', '2,000', '回传超长就让它改短']) {
+  check(!patch.includes(forbidden), `cordis.patch.yml still caps worker report length: ${forbidden}`)
+}
+for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md']) {
+  const text = read(doc)
+  check(!text.includes('1,500') && !text.includes('2,000'), `${doc} still carries a worker reply character cap`)
+  check(!text.includes('回传超长就让它改短'), `${doc} still tells the lead to shorten worker replies`)
+}
 
 // The old mandatory dossier workflow, its paths, and its skills are gone.
 for (const forbidden of [

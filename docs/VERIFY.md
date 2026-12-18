@@ -1,5 +1,24 @@
 # 验证记录
 
+## 2026-12-18 · 移除 worker 回传字数上限
+
+### 现象与证据（measured）
+
+- 会话 `session-5660d7fc-afad-4238-b4a9-b01fb6657c2f` 的主会话 `system/message seq 14` 写有「最终回复 ≤1,500 字符（验收员 ≤2,000）……回传超长就让它改短」。主会话随后在 `subagent` / `send_message` 的 14 次调用中继续附上字数限制。
+- 子代理 `p1-data-scout`（`session-99144b1b-1172-4ba1-91c7-36e54a27b1e9`）共 43 个 assistant step、reasoning 105,488 字符；其中 19 个 step 调用 `wc -m` 反复统计回传草稿字数（turn 1 的 step 15–23 连续 9 步）。这 19 步的 reasoning 63,680 字符，占该子代理全部 reasoning 的约 60%。
+- 该子代理第一次 `send_message` 最终回传 2,576 字符，仍高于 1,500；第二轮在 ≤1,800 的要求下最终回传 1,918 字符。推理中多次出现「way over 1500」「Need cut…」等为字数反复改写的内容。
+- 其余 6 个子代理的 reasoning 中也有为字数上限压缩报告的记录，但未调用 `wc -m`。
+
+### 修复与静态验证（measured）
+
+- `cordis.patch.yml` 的「回传约定」删除固定字符上限和「回传超长就让它改短」，保留结果、证据、风险、下一步的结构要求，并写明不设字数上限、不为压缩字数反复改写或删证据。人格从 1,951 字符变为 1,943 字符；YAML 可解析。
+- `scripts/check.mjs` 改为要求新约定，并禁止 `cordis.patch.yml`、`README.md`、`README.zh.md`、`docs/DESIGN.md` 再出现旧上限文本。改实现前检查红灯：缺 2 条新规则，7 条旧上限命中（patch 3 处、三份文档各 1 处）。
+- 改后 `npm run check` → `CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief`、`CHIEF-GUARD-TEST-OK 6 scenarios`；`git diff --check` exit 0。
+
+### 未覆盖
+
+- 本轮没有新建真机会话复测真实模型行为；现有证据是既有会话日志、静态检查与 YAML 解析。新人格按既有装载方式对新建会话生效。
+
 ## 2026-12-18 · v0.3.0 轻量化
 
 运行环境：DSH `0.3.0-rc.4`，profile `desktop`，macOS。自动检查与一次真实模型会话。

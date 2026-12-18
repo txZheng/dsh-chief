@@ -64,7 +64,7 @@ worker 是同一 preset 下的兄弟 scope，保留完整工具面。`write` / `
 | `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 条 / 每条 1,000 字符 |
 | `glob` | `globMaxResults` | 60 条 |
 
-每个 worker brief 末尾附「回传约定」：最终回复 ≤1,500 字符（验收员 ≤2,000），只写结果、关键证据（路径:行号或命令与数值）、剩余风险、下一步；不复述过程。要读更多用 `offset` 续读，长输出交给 worker 自己处理。
+每个 worker brief 末尾附「回传约定」：只写结果、关键证据（路径:行号或命令与数值）、剩余风险、下一步；不复述过程。不设回传字数上限，按证据需要写清楚，不要为压缩字数反复改写或删证据。要读更多用 `offset` 续读，长输出交给 worker 自己处理。
 
 ## 安装与生效
 
