@@ -89,7 +89,7 @@ See `docs/DESIGN.md` for why v0 is cut this way.
 
 ## Verification
 
-- `npm run check`: static checks (required files, key patch lines, skill frontmatter, guard `node --check`) plus 4 mocked guard scenarios.
+- `npm run check`: static checks (required files, key patch lines, skill frontmatter, guard `node --check`) plus 5 mocked guard scenarios.
 - After install, `plugin_manager list_plugins` should show the `preset-chief` row active; then a live smoke test in a fresh session.
 - Measured record: `docs/VERIFY.md`.
 

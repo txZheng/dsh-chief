@@ -89,7 +89,7 @@ worker 读更长的文件时用 `offset` 分页续读，或用它自己的 `bash
 
 ## 验证
 
-- `npm run check`：静态检查（必需文件、patch 关键行、技能 frontmatter、guard `node --check`）+ 4 个 guard mock 场景。
+- `npm run check`：静态检查（必需文件、patch 关键行、技能 frontmatter、guard `node --check`）+ 5 个 guard mock 场景。
 - 安装后用 `plugin_manager list_plugins` 确认 `preset-chief` 行为 `active`，并在新会话里做一次真机冒烟。
 - 实测记录见 `docs/VERIFY.md`。
 

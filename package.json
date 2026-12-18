@@ -1,6 +1,6 @@
 {
   "name": "dsh-chief",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "总管模式（Super-agent）：对结果负责的 DSH 会话模式。窄主编排、案卷、契约、独立验收与交班。",
   "license": "MIT",
   "type": "module",
