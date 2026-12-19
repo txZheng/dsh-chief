@@ -11,7 +11,7 @@
 | Narrow coordination | `presets/chief/guard.mjs` | The main conversation reads, dispatches and checks progress; shell, code reading and project edits go to workers. |
 | Goals and task list | Native goal + Timeline | `create_goal` holds long-running outcomes; `timeline_tree` / `timeline_tasks` split deliverables and record status. |
 | Verification | Persona + fresh subagent | Small items are self-checked; everything else gets independent verification. No pass, no "done". |
-| Context economy | Tool caps + worker reports | Read only needed line ranges; worker reports carry results, evidence, risks and next steps. |
+| Context economy | Tool caps + fresh workers by default + reports | Start a fresh worker by default; read only needed line ranges; worker reports carry results, evidence, risks and next steps. |
 
 The coordinator does not ask you to maintain task documents: the current goal and Timeline tree are the working state. A pause records the next step in the task note, not in a handover file.
 
@@ -27,8 +27,12 @@ The coordinator does not ask you to maintain task documents: the current goal an
 2. For multi-step work, reuse a suitable Timeline tree if one exists. Otherwise create one with `timeline_tree`: top-level tasks are deliverables, subtasks are steps. Use `timeline_tasks` when work starts, finishes, blocks or changes scope; do not rewrite it every turn.
 3. For a long-running objective (many turns, external waits, automatic continuation), use `create_goal` to state the final result and completion line. Ordinary multi-step work uses Timeline only. Do not duplicate the steps across both. Fall back to `todo_write` only when Timeline tools are unavailable.
 4. Before starting, put "what to deliver, what counts as done" in the top-level task description or the worker brief. Dispatch a `subagent` with goal, inputs, artifact path, boundaries and acceptance criteria.
-5. Verify before saying done. **Self-check** is limited to one worker, 1–2 local files, reversible, no external send/publish/spend/delete/config/keys, with every criterion directly checkable by `read` / `grep` / `glob`. Everything else, or anything uncertain, gets **independent verification**: a fresh subagent that did not execute the work checks each criterion and returns PASS/FAIL with evidence. Failed work goes back; if scope grows, upgrade verification.
+5. Verify before saying done. **Self-check** is limited to one worker, 1–2 local files, reversible, no external send/publish/spend/delete/config/keys, with every criterion directly checkable by `read` / `grep` / `glob`. Everything else, or anything uncertain, gets **independent verification**: a fresh subagent that did not execute the work checks each criterion and returns PASS/FAIL with evidence. Send failed work back under the reuse boundary below; if scope grows or code behavior changes, upgrade verification.
 6. Record the verdict and evidence in the Timeline task note, then reply with: result, verification verdict and evidence location, remaining risks, decisions awaiting the user.
+
+## Fresh workers by default
+
+Dispatch a fresh `subagent` by default. Use `send_message` to continue an existing worker only in three cases: adding a requirement to a running worker, sending a defect in the same task back to the original worker, or resuming the same unfinished thread. After a worker has delivered and work moves to the next stage, changes role or changes scope, start a fresh `subagent` and include artifact paths, accepted findings, remaining issues and acceptance criteria in the brief. Independent verification does not reuse the previous verifier. `subagent_fork` is not used by default; reserve it for short continuations that genuinely need the main conversation's context.
 
 ## No dossier by default
 

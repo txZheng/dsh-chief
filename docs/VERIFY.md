@@ -1,5 +1,24 @@
 # 验证记录
 
+## 2026-12-19 · 默认新开 worker、仅同任务续接
+
+### 依据（measured）
+
+- 总管真实会话 `session-5660d7fc-afad-4238-b4a9-b01fb6657c2f`：17 个子代理，`send_message` 26 次，9 个子代理被复用；复用最多的一名累计 7 条 lead 消息（1 条初始 + 6 条续发）。
+- 这 9 个子代理首次收到续发消息后的首个 assistant step，prompt 上下文（`input + cacheRead + cacheWrite`）为 34,673–167,115 tokens；8 个未复用子代理首步为 28,298–30,502 tokens。
+- 复用者峰值上下文最高 612,418 tokens（真机验收），后端 worker 208,362 tokens；未复用 fresh 子代理峰值为 39,523–178,691 tokens，重任务本身也会堆上下文。
+- 9 个复用子代理合计 618/768 个 assistant step、89.75M/100.67M `totalTokens`（含 cacheRead）。复用者承担任务更重，不能把差额全归因于复用。
+
+### 规则与静态验证（measured）
+
+- `cordis.patch.yml` 人格改为“默认新开 worker，不默认续接旧 worker”：`send_message` 仅用于运行中补要求、同一任务的缺陷发回原 worker 返工、同一未完成线程续做；worker 已交付后进入下一阶段、换角色或范围变化时新开 `subagent`；`subagent_fork` 默认不用；独立验收不复用原验收员。删除旧句「用于补要求或查看已有 worker」和「失败发回原 worker 返工，范围变大就升级为独立验收」。人格从 1,943 字符变为 2,139 字符。
+- `scripts/check.mjs` 新增 9 条人格规则检查、2 条旧规则禁止项、7 条中文 README 检查、7 条 DESIGN 检查与 7 条英文 README 检查。改实现前 `node scripts/check.mjs` exit 1；共 32 条红灯，其中人格缺失 9 条、旧规则命中 2 条、文档缺失 21 条。
+- 改后 `npm run check` exit 0：`CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief`、`CHIEF-GUARD-TEST-OK 6 scenarios`；`git diff --check` exit 0；处理 `!!js` 标签后 YAML 可解析，人格 35 行、2,139 字符。
+
+### 未覆盖
+
+- 本轮未新建真机会话复测真实模型是否按新规则执行；现有证据为真实会话日志、静态检查、YAML 解析与既有 guard 回归。新人格按既有装载方式对新建会话生效。
+
 ## 2026-12-18 · 移除 worker 回传字数上限
 
 ### 现象与证据（measured）

@@ -70,6 +70,48 @@ for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md']) {
   check(!text.includes('回传超长就让它改短'), `${doc} still tells the lead to shorten worker replies`)
 }
 
+// Workers are fresh by default. Reusing a worker is limited to steering a
+// running worker, returning a defect in the same task, or continuing an
+// unfinished thread; delivered work moves to a fresh worker and verifiers are
+// never reused. These checks keep the persona and bilingual docs aligned.
+for (const needle of [
+  '默认新开 worker',
+  '`send_message` 仅用于',
+  '运行中的 worker 补要求',
+  '同一任务的缺陷发回原 worker 返工',
+  '同一未完成线程',
+  '已交付后进入下一阶段',
+  '一律新开 `subagent`',
+  '`subagent_fork` 默认不用',
+  '独立验收不复用原验收员',
+]) check(patch.includes(needle), `cordis.patch.yml persona is missing worker reuse rule: ${needle}`)
+for (const forbidden of [
+  '用于补要求或查看已有 worker',
+  '失败发回原 worker 返工，范围变大就升级为独立验收',
+]) check(!patch.includes(forbidden), `cordis.patch.yml persona still encourages reuse by default: ${forbidden}`)
+
+for (const needle of [
+  '默认新开 `subagent`',
+  '`send_message` 只用于三种续接',
+  '运行中补要求',
+  '同一任务缺陷发回原 worker 返工',
+  '同一未完成线程',
+  '独立验收不复用原验收员',
+  '`subagent_fork` 默认不用',
+]) {
+  check(read('README.zh.md').includes(needle), `README.zh.md is missing worker reuse rule: ${needle}`)
+  check(read('docs/DESIGN.md').includes(needle), `docs/DESIGN.md is missing worker reuse rule: ${needle}`)
+}
+for (const needle of [
+  'fresh `subagent`',
+  '`send_message` to continue an existing worker only in three cases',
+  'adding a requirement to a running worker',
+  'sending a defect in the same task back to the original worker',
+  'resuming the same unfinished thread',
+  'Independent verification does not reuse the previous verifier',
+  '`subagent_fork` is not used by default',
+]) check(read('README.md').includes(needle), `README.md is missing worker reuse rule: ${needle}`)
+
 // The old mandatory dossier workflow, its paths, and its skills are gone.
 for (const forbidden of [
   'chief-contract', 'chief-handover', 'chief-verify',
