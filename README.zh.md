@@ -10,7 +10,7 @@
 |---|---|---|
 | 窄主编排 | `presets/chief/guard.mjs` | 主对话只读、派单、看进度；跑命令、读上下文、改项目文件都交给 worker；总管的 `cua_run_code` 在派发前被拒。 |
 | 目标与任务表 | 原生 goal + Timeline | `create_goal` 记长目标；`timeline_tree` / `timeline_tasks` 拆交付物、记状态。 |
-| 验收 | 人格规则 + fresh subagent | 小件总管自验，其余独立验收；通过前不说「完成」。 |
+| 验收 | 人格规则 + fresh subagent | 小件和有脚本门禁的常规开发由总管自验，其余独立验收；通过前不说「完成」。 |
 | 省上下文 | 工具上限 + 默认新开 worker + 回传 | 默认新开 worker；只读需要的行段；worker 回传只给结果、证据、风险和下一步。 |
 
 总管不要求你维护任务文档：当前目标和 Timeline 树就是工作状态。暂停时把下一步留在任务 note，不写交班条。
@@ -27,7 +27,7 @@
 2. 多步工作先看当前有没有合适的 Timeline 树，有就复用。没有时用 `timeline_tree` 建一棵：顶层是交付物，子任务是步骤；用 `timeline_tasks` 在开始、完成、阻塞、范围变化时更新，不逐轮抄写。
 3. 长目标（跨很多轮、等外部、需要系统继续推进）用 `create_goal` 写最终结果和完成线；普通多步任务只用 Timeline。两者不重复记同一份步骤。没有 Timeline 工具时才用 `todo_write` 回退。
 4. 开工前把「交付什么、怎么算完成」写进顶层任务说明或 worker brief。派 `subagent` 执行，brief 写清目标、输入、产物路径、边界、验收标准。
-5. 完成前验收：**自验**只限一个 worker、本地 1–2 个文件、可逆、不涉及对外/发布/花钱/删除/改配置/密钥，且每条标准都能用 `read` / `grep` / `glob` 直接核对；其余或拿不准走**独立验收**，派没参与执行的 fresh subagent 逐条核对 PASS/FAIL 与证据。未通过按下面的复用边界返工；范围变大或出现代码行为变更时升级独立验收。
+5. 完成前验收：**主控自验**适用于两类，都必须可逆、不涉对外/发布/花钱/删除/改配置/密钥：(1) 原有小件——单个 worker、只动本地 1–2 个文件，每条标准都能用 `read` / `grep` / `glob` 直接核对；(2) 有确定性脚本门禁的常规开发——如 `npm run check`、`pytest`、`selftest.py` 等自动化测试/门禁退出码 0，改动范围清晰；执行 worker 回传命令、退出码和 `git diff --stat`，主控用 `read` / `grep` 抽查关键 diff 与测试命令即可自验，不再强制另开 fresh 独立验收员。**独立验收**保留用于设计/架构判断、跨模块行为回归、没有自动化门禁、范围扩大或拿不准，以及触碰对外/发布/花钱/删除/改配置/密钥的任务：派没参与执行的 fresh subagent，按开工时写明的标准逐条核对，回 PASS/FAIL 与证据。未通过按下面的复用边界返工；范围变大或出现代码行为变更时升级独立验收。
 6. 验收结论与证据记进 Timeline 任务 note，再回给用户：结果、验收结论与证据位置、剩余风险、需要用户决定的事。
 
 ## 默认新开 worker
@@ -64,7 +64,7 @@ worker 是同一 preset 下的兄弟 scope，保留完整工具面，包括 `cua
 
 | 工具 | 配置 | 单次上限 |
 |---|---|---:|
-| `read` | `readLimit` / `readMaxBytes` | 200 行 / 8,000 字符 |
+| `read` | `readLimit` / `readMaxBytes` | 500 行 / 32,000 字符 |
 | `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 条 / 每条 1,000 字符 |
 | `glob` | `globMaxResults` | 60 条 |
 

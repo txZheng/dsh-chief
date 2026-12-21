@@ -10,7 +10,7 @@
 |---|---|---|
 | Narrow coordination | `presets/chief/guard.mjs` | The main conversation reads, dispatches and checks progress; shell, code reading and project edits go to workers, and the coordinator's `cua_run_code` is denied at dispatch. |
 | Goals and task list | Native goal + Timeline | `create_goal` holds long-running outcomes; `timeline_tree` / `timeline_tasks` split deliverables and record status. |
-| Verification | Persona + fresh subagent | Small items are self-checked; everything else gets independent verification. No pass, no "done". |
+| Verification | Persona + fresh subagent | The lead self-checks small items and conventional work with a passing script gate; everything else gets independent verification. No pass, no "done". |
 | Context economy | Tool caps + fresh workers by default + reports | Start a fresh worker by default; read only needed line ranges; worker reports carry results, evidence, risks and next steps. |
 
 The coordinator does not ask you to maintain task documents: the current goal and Timeline tree are the working state. A pause records the next step in the task note, not in a handover file.
@@ -27,7 +27,7 @@ The coordinator does not ask you to maintain task documents: the current goal an
 2. For multi-step work, reuse a suitable Timeline tree if one exists. Otherwise create one with `timeline_tree`: top-level tasks are deliverables, subtasks are steps. Use `timeline_tasks` when work starts, finishes, blocks or changes scope; do not rewrite it every turn.
 3. For a long-running objective (many turns, external waits, automatic continuation), use `create_goal` to state the final result and completion line. Ordinary multi-step work uses Timeline only. Do not duplicate the steps across both. Fall back to `todo_write` only when Timeline tools are unavailable.
 4. Before starting, put "what to deliver, what counts as done" in the top-level task description or the worker brief. Dispatch a `subagent` with goal, inputs, artifact path, boundaries and acceptance criteria.
-5. Verify before saying done. **Self-check** is limited to one worker, 1–2 local files, reversible, no external send/publish/spend/delete/config/keys, with every criterion directly checkable by `read` / `grep` / `glob`. Everything else, or anything uncertain, gets **independent verification**: a fresh subagent that did not execute the work checks each criterion and returns PASS/FAIL with evidence. Send failed work back under the reuse boundary below; if scope grows or code behavior changes, upgrade verification.
+5. Verify before saying done. **Lead self-check** covers two cases, both reversible and with no external send/publish/spend/delete/config/keys: (1) the original small item — one worker, 1–2 local files, every criterion directly checkable by `read` / `grep` / `glob`; (2) conventional development with a deterministic script gate — e.g. `npm run check`, `pytest`, `selftest.py` — where the automated test or gate exits 0 and the change scope is clear. For (2) the executing worker reports the command, exit code and `git diff --stat`; the lead reads or greps the key diff and test command and self-checks, with no fresh verifier required. **Independent verification** (a fresh subagent that did not execute the work, returning PASS/FAIL with evidence against the criteria set at kickoff) is reserved for design/architecture judgment, cross-module behavior regression, no automated gate, expanded or uncertain scope, and tasks touching external send/publish/spend/delete/config/keys. Send failed work back under the reuse boundary below; if scope grows or code behavior changes, upgrade verification.
 6. Record the verdict and evidence in the Timeline task note, then reply with: result, verification verdict and evidence location, remaining risks, decisions awaiting the user.
 
 ## Fresh workers by default
@@ -64,7 +64,7 @@ The `cordis.patch.yml` settings apply to the coordinator and workers in the same
 
 | Tool | Setting | Per-call cap |
 |---|---|---:|
-| `read` | `readLimit` / `readMaxBytes` | 200 lines / 8,000 chars |
+| `read` | `readLimit` / `readMaxBytes` | 500 lines / 32,000 chars |
 | `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 matches / 1,000 chars each |
 | `glob` | `globMaxResults` | 60 paths |
 

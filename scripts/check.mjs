@@ -62,12 +62,13 @@ for (const needle of [
 
 // Worker reports carry evidence, not a character quota: a hard cap made workers
 // rewrite and re-count their replies instead of finishing the investigation.
-for (const forbidden of ['1,500', '2,000', '回传超长就让它改短']) {
-  check(!patch.includes(forbidden), `cordis.patch.yml still caps worker report length: ${forbidden}`)
-}
+// Match the cap numbers as standalone values: the raised read cap "32,000" is
+// legitimate and must not be mistaken for the old "2,000"-character reply cap.
+const replyCap = /(?<!\d)(?:1,500|2,000)/
+check(!replyCap.test(patch), 'cordis.patch.yml still caps worker report length')
 for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md']) {
   const text = read(doc)
-  check(!text.includes('1,500') && !text.includes('2,000'), `${doc} still carries a worker reply character cap`)
+  check(!replyCap.test(text), `${doc} still carries a worker reply character cap`)
   check(!text.includes('回传超长就让它改短'), `${doc} still tells the lead to shorten worker replies`)
 }
 
@@ -113,6 +114,51 @@ for (const needle of [
   '`subagent_fork` is not used by default',
 ]) check(read('README.md').includes(needle), `README.md is missing worker reuse rule: ${needle}`)
 
+// Verification split: the lead self-checks small items and conventional work
+// with a deterministic script gate; independent verification is reserved for
+// design/architecture judgment, cross-module regression, missing gates,
+// uncertain or expanded scope, and irreversible or external-touching work.
+// The persona and all three docs must stay aligned on both boundaries.
+const zhVerificationRules = [
+  '主控自验',
+  '有确定性脚本门禁的常规开发',
+  '`npm run check`、`pytest`、`selftest.py`',
+  '退出码 0',
+  '`git diff --stat`',
+  '不再强制另开 fresh 独立验收员',
+  '设计/架构判断',
+  '跨模块行为回归',
+  '没有自动化门禁',
+  '范围扩大或拿不准',
+  '不涉对外/发布/花钱/删除/改配置/密钥',
+]
+const enVerificationRules = [
+  'Lead self-check',
+  'deterministic script gate',
+  '`npm run check`',
+  '`pytest`',
+  '`selftest.py`',
+  'exits 0',
+  '`git diff --stat`',
+  'no fresh verifier required',
+  'design/architecture judgment',
+  'cross-module behavior regression',
+  'no automated gate',
+  'expanded or uncertain scope',
+  'no external send/publish/spend/delete/config/keys',
+]
+for (const needle of zhVerificationRules) {
+  check(patch.includes(needle), `cordis.patch.yml persona is missing verification rule: ${needle}`)
+}
+for (const doc of ['README.zh.md', 'docs/DESIGN.md']) {
+  for (const needle of zhVerificationRules) {
+    check(read(doc).includes(needle), `${doc} is missing verification rule: ${needle}`)
+  }
+}
+for (const needle of enVerificationRules) {
+  check(read('README.md').includes(needle), `README.md is missing verification rule: ${needle}`)
+}
+
 // The old mandatory dossier workflow, its paths, and its skills are gone.
 for (const forbidden of [
   'chief-contract', 'chief-handover', 'chief-verify',
@@ -131,12 +177,22 @@ for (const doc of ['README.md', 'README.zh.md']) {
 // Context caps for the chief preset (also shared by workers). Keep them in sync
 // with the table in both READMEs before changing a value here.
 for (const needle of [
-  'readLimit: 200',
-  'readMaxBytes: 8000',
+  'readLimit: 500',
+  'readMaxBytes: 32000',
   'grepMaxMatches: 60',
   'grepMaxLineBytes: 1000',
   'globMaxResults: 60',
 ]) check(patch.includes(needle), `cordis.patch.yml is missing context cap: ${needle}`)
+for (const oldCap of ['readLimit: 200', 'readMaxBytes: 8000']) {
+  check(!patch.includes(oldCap), `cordis.patch.yml still carries the old read cap: ${oldCap}`)
+}
+check(patch.includes('read 500 行 / 32,000 字符'), 'cordis.patch.yml persona must quote the raised read caps')
+for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md']) {
+  const cap = doc === 'README.md' ? '500 lines / 32,000 chars' : '500 行 / 32,000 字符'
+  const oldCap = doc === 'README.md' ? '200 lines / 8,000 chars' : '200 行 / 8,000 字符'
+  check(read(doc).includes(cap), `${doc} must quote the raised read caps`)
+  check(!read(doc).includes(oldCap), `${doc} still quotes the old read caps`)
+}
 
 const guard = 'presets/chief/guard.mjs'
 check(existsSync(join(root, guard)), `${guard} is missing`)
