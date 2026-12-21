@@ -2,6 +2,7 @@
 // Static smoke checks for the dsh-chief bundle. No dependencies.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -155,6 +156,13 @@ check(guardText.includes("kind: 'deny'"), 'guard.mjs must return a deny decision
 check(!/^\s+'cua_run_code',\s*$/m.test(guardText), 'guard.mjs DEFAULT_KEEP must not include cua_run_code')
 check(!/^\s+- cua_run_code\s*$/m.test(patch), 'chief-narrow.keep must not include cua_run_code')
 check(patch.includes('总管禁用 `cua_run_code`'), 'cordis.patch.yml persona must state the cua_run_code ban')
+const homeAgents = join(homedir(), '.dsh', 'AGENTS.md')
+check(existsSync(homeAgents), `home AGENTS.md is missing: ${homeAgents}`)
+if (existsSync(homeAgents)) {
+  const homeAgentsText = readFileSync(homeAgents, 'utf8')
+  check(!homeAgentsText.includes('总管禁用 `cua_run_code`'), 'home AGENTS.md must not carry the cua_run_code ban (chief persona owns it)')
+  check(!homeAgentsText.includes('总管模式（chief preset）边界'), 'home AGENTS.md must not carry the chief preset boundary section')
+}
 for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md', 'docs/VERIFY.md']) {
   const text = read(doc)
   check(text.includes('cua_run_code'), `${doc} must describe the cua_run_code guard`)
