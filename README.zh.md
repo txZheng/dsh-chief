@@ -56,7 +56,7 @@
 
 `wait_agent` 刻意不在白名单里：它会挡住主对话下一步入站消息。派完单还有独立的事就接着做，没有就结束回合；worker 完成会开新回合，期间照常处理用户消息。`cua_run_code` 同理对总管禁用：不能用定时器等待、轮询或跑 shell。
 
-worker 是同一 preset 下的兄弟 scope，保留完整工具面，包括 `cua_run_code`。`write` / `edit` 只限备注例外是人格约束，不是路径级机制；工具面收窄是机制。已知 `cua_run_code` 在 dsh-cua 私有子 scope 注册，`tools.restrict()` 摘不掉，仍会出现在工具 schema 和请求头里；守卫改为在 `tools/pre-execute` 派发前拒绝总管调用，不是从请求头移除。worker 和其他 preset 不受影响。
+worker 是同一 preset 下的兄弟 scope，保留完整工具面，包括 `cua_run_code`。总管 `write` / `edit` 的路径限制也在 `tools/pre-execute` 派发前做机制校验：只放行 `.dsh/chief/.gitignore`、`.dsh/chief/notes.md`、`.dsh/chief/next.md` 三个例外（按当前 cwd 解析成绝对路径后精确匹配），其余路径拒绝并提示项目文件一律派 worker 修改。工具面收窄也是机制。已知 `cua_run_code` 在 dsh-cua 私有子 scope 注册，`tools.restrict()` 摘不掉，仍会出现在工具 schema 和请求头里；守卫改为在 `tools/pre-execute` 派发前拒绝总管调用，不是从请求头移除。worker 和其他 preset 不受影响。
 
 ## 上下文上限与 worker 回传
 
@@ -84,10 +84,10 @@ worker 是同一 preset 下的兄弟 scope，保留完整工具面，包括 `cua
 ```sh
 npm run check
 # CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief
-# CHIEF-GUARD-TEST-OK 10 scenarios
+# CHIEF-GUARD-TEST-OK 15 scenarios
 ```
 
-检查覆盖 preset 关键项、Timeline 工具放行、回退、工具上限、已删技能无引用、guard 语法、`cua_run_code` 的 pre-execute 拒绝与 10 个 mock 场景。实测记录见 [docs/VERIFY.md](docs/VERIFY.md)。
+检查覆盖 preset 关键项、Timeline 工具放行、回退、工具上限、已删技能无引用、guard 语法、`cua_run_code` 的 pre-execute 拒绝与 15 个 mock 场景。实测记录见 [docs/VERIFY.md](docs/VERIFY.md)。
 
 ## 边界
 

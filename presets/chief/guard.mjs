@@ -8,10 +8,22 @@
 // this restriction. If the session changes to another preset, the restriction
 // is lifted; otherwise a former coordinator would keep a stale deny list.
 
+import { isAbsolute, resolve } from 'node:path'
+
 export const name = 'chief-guard'
 export const inject = ['tools']
 
 const DEFAULT_PRESET_ID = 'chief'
+
+// The coordinator's only direct-write allowances. Resolved against the live
+// cwd and compared as whole absolute paths, never as a prefix.
+const WRITE_EXCEPTIONS = [
+  '.dsh/chief/.gitignore',
+  '.dsh/chief/notes.md',
+  '.dsh/chief/next.md',
+]
+const DOT_DOT_SEGMENT = /(?:^|[\\/])\.\.(?:[\\/]|$)/
+const WRITE_DENY_REASON = '总管只可直接写 .dsh/chief/.gitignore、.dsh/chief/notes.md、.dsh/chief/next.md；项目文件一律派 worker 修改。'
 
 // Deliberately a whitelist. A tool that a future DSH or plugin adds is removed
 // from the coordinator by default and stays available to workers.
@@ -127,6 +139,31 @@ export function apply(ctx, config) {
       } catch {}
     }
     return []
+  }
+
+  const isAbsolutePath = (value) => typeof value === 'string' && value !== '' && isAbsolute(value)
+
+  /**
+   * Conservative pre-dispatch check for a coordinator's direct write. A bad
+   * path or a missing/non-absolute cwd is denied rather than guessed at.
+   */
+  const coordinatorWriteDenied = (exec) => {
+    const file = exec?.arguments?.file_path
+    if (typeof file !== 'string' || file === '') return true
+    if (file.includes('\0') || file.startsWith('~') || DOT_DOT_SEGMENT.test(file)) return true
+
+    let cwd
+    if (exec.host !== undefined) {
+      cwd = exec?.host?.cwd
+    } else {
+      const session = exec?.agent?.session
+      try { cwd = ctx.get('workingDirectory')?.get?.(session) } catch {}
+      if (!isAbsolutePath(cwd)) cwd = session?.header?.cwd
+    }
+    if (!isAbsolutePath(cwd)) return true
+
+    const target = resolve(cwd, file)
+    return !WRITE_EXCEPTIONS.some((exception) => resolve(cwd, exception) === target)
   }
 
   const install = (agent, deny) => {
@@ -254,6 +291,9 @@ export function apply(ctx, config) {
         kind: 'deny',
         reason: '总管禁用 cua_run_code：不能用它 sleep/定时器等待、轮询 worker 或跑 shell；派单后结束回合，worker 完成会开新回合。',
       }
+    }
+    if ((exec?.name === 'write' || exec?.name === 'edit') && agent && !isChildAgent(agent) && belongsToChief(agent)) {
+      if (coordinatorWriteDenied(exec)) return { kind: 'deny', reason: WRITE_DENY_REASON }
     }
     return next()
   }, { prepend: true })

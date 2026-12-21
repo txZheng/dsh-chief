@@ -7,6 +7,7 @@ function setup() {
   const listeners = new Map()
   const agents = []
   let reentrant = 0
+  const workingDirectory = new Map()
 
   const ctx = {
     logger: { info() {}, warn() {} },
@@ -25,6 +26,9 @@ function setup() {
       if (name === 'agentPresets') return registry
       if (name === 'agents') return { list: () => [...agents], get: (id) => agents.find(a => a.id === id) }
       if (name === 'tools') return { getAll: (agent) => agent.ctx.tools.getAll(agent) }
+      if (name === 'workingDirectory') {
+        return { get: (session) => workingDirectory.get(session) ?? session?.header?.cwd }
+      }
       return undefined
     },
   }
@@ -50,11 +54,11 @@ function setup() {
     return run(0)
   }
 
-  function makeAgent({ id, owner, recorded = owner, child = false, initial = ['read', 'write', 'bash', 'web_search', 'plugin_manager'] }) {
+  function makeAgent({ id, owner, recorded = owner, child = false, cwd = '/workspace', initial = ['read', 'write', 'bash', 'web_search', 'plugin_manager'] }) {
     let restricted = new Set()
     const agent = {
       id,
-      session: { id, recorded, header: { agentPreset: recorded, ...(child ? { origin: 'subagent', delegationDepth: 1 } : {}) } },
+      session: { id, recorded, header: { agentPreset: recorded, cwd, ...(child ? { origin: 'subagent', delegationDepth: 1 } : {}) } },
       ctx: { owner },
     }
     agent.ctx.tools = {
@@ -74,7 +78,11 @@ function setup() {
     return agent
   }
 
-  return { ctx, emit, callPreExecute, makeAgent, agents, get reentrant() { return reentrant } }
+  return {
+    ctx, emit, callPreExecute, makeAgent, agents,
+    setWorkingDirectory: (session, cwd) => workingDirectory.set(session, cwd),
+    get reentrant() { return reentrant },
+  }
 }
 
 function testBasicNarrowing() {
@@ -244,6 +252,109 @@ async function testCuaRunCodeAllowedWhenDisabledOrSwitched() {
   )
 }
 
+const WRITE_EDIT_DENY_REASON = /项目文件一律派 worker 修改/
+const writeExec = (name, agent, argumentsValue) => ({ name, agent, arguments: argumentsValue })
+
+async function testChiefWriteEditAllowedExceptionPaths() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const main = s.makeAgent({ id: 'main', owner: 'chief' })
+  s.emit('agent/created', { agent: main })
+
+  const allowed = [
+    '.dsh/chief/.gitignore', '.dsh/chief/notes.md', '.dsh/chief/next.md',
+    './.dsh/chief/.gitignore', './.dsh/chief/notes.md', './.dsh/chief/next.md',
+    '/workspace/.dsh/chief/.gitignore', '/workspace/.dsh/chief/notes.md', '/workspace/.dsh/chief/next.md',
+  ]
+  for (const file_path of allowed) {
+    for (const name of ['write', 'edit']) {
+      assert.deepEqual(
+        await s.callPreExecute(writeExec(name, main, { file_path })),
+        { kind: 'allow' },
+        `${name} ${file_path} must be allowed for the chief coordinator`,
+      )
+    }
+  }
+}
+
+async function testChiefWriteEditDeniedProjectFiles() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const main = s.makeAgent({ id: 'main', owner: 'chief' })
+  s.emit('agent/created', { agent: main })
+
+  const denied = [
+    'src/app.js', 'README.md', 'notes.md', '.dsh/chief/other.md',
+    '.dsh/chief/../../README.md', '../outside.md', '~/.dsh/chief/notes.md',
+    '/workspace/src/app.js', '/etc/passwd',
+  ]
+  for (const file_path of denied) {
+    for (const name of ['write', 'edit']) {
+      const decision = await s.callPreExecute(writeExec(name, main, { file_path }))
+      assert.equal(decision.kind, 'deny', `${name} ${file_path} must be denied for the chief coordinator`)
+      assert.match(decision.reason, WRITE_EDIT_DENY_REASON)
+    }
+  }
+  for (const name of ['write', 'edit']) {
+    const decision = await s.callPreExecute(writeExec(name, main, {}))
+    assert.equal(decision.kind, 'deny', `${name} without file_path must be denied`)
+    assert.match(decision.reason, WRITE_EDIT_DENY_REASON)
+  }
+}
+
+async function testWriteEditAllowedForChiefWorker() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true })
+  s.emit('agent/created', { agent: worker })
+
+  for (const file_path of ['src/app.js', 'README.md']) {
+    for (const name of ['write', 'edit']) {
+      assert.deepEqual(
+        await s.callPreExecute(writeExec(name, worker, { file_path })),
+        { kind: 'allow' },
+        `a chief worker keeps ${name} on ${file_path}`,
+      )
+    }
+  }
+}
+
+async function testWriteEditAllowedOutsideChief() {
+  for (const owner of ['standard', 'cordis']) {
+    const s = setup()
+    apply(s.ctx, { presetId: 'chief' })
+    const agent = s.makeAgent({ id: owner, owner })
+    s.emit('agent/created', { agent })
+
+    for (const file_path of ['src/app.js', 'README.md', '~/.dsh/chief/notes.md', '../outside.md']) {
+      for (const name of ['write', 'edit']) {
+        assert.deepEqual(
+          await s.callPreExecute(writeExec(name, agent, { file_path })),
+          { kind: 'allow' },
+          `a ${owner} agent keeps ${name} on ${file_path}`,
+        )
+      }
+    }
+  }
+}
+
+async function testWriteEditUsesLiveWorkingDirectory() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const main = s.makeAgent({ id: 'main', owner: 'chief', cwd: '/workspace' })
+  s.emit('agent/created', { agent: main })
+
+  s.setWorkingDirectory(main.session, '/repo')
+  assert.deepEqual(
+    await s.callPreExecute(writeExec('write', main, { file_path: '.dsh/chief/notes.md' })),
+    { kind: 'allow' },
+    'a relative path resolves against the live working directory',
+  )
+  const stale = await s.callPreExecute(writeExec('write', main, { file_path: '/workspace/.dsh/chief/notes.md' }))
+  assert.equal(stale.kind, 'deny', 'the absolute target under the stale header cwd is denied')
+  assert.match(stale.reason, WRITE_EDIT_DENY_REASON)
+}
+
 testBasicNarrowing()
 testNewToolAndPresetSwitch()
 testInitialFallbackAndDispose()
@@ -254,4 +365,9 @@ await testCuaRunCodeDeniedForChiefCoordinator()
 await testCuaRunCodeAllowedForWorker()
 await testCuaRunCodeAllowedOutsideChief()
 await testCuaRunCodeAllowedWhenDisabledOrSwitched()
-console.log('CHIEF-GUARD-TEST-OK 10 scenarios')
+await testChiefWriteEditAllowedExceptionPaths()
+await testChiefWriteEditDeniedProjectFiles()
+await testWriteEditAllowedForChiefWorker()
+await testWriteEditAllowedOutsideChief()
+await testWriteEditUsesLiveWorkingDirectory()
+console.log('CHIEF-GUARD-TEST-OK 15 scenarios')

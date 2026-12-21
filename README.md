@@ -56,7 +56,7 @@ The whitelist in `presets/chief/guard.mjs` narrows each agent's own scope:
 
 `wait_agent` is deliberately absent: it blocks the coordinator's next inbox input. After dispatching, do anything independent that remains, then end the turn; a worker completion starts a new turn, and user messages are handled meanwhile. `cua_run_code` is denied for the same reason: no timer waits, polling or shell fallback.
 
-Workers are sibling scopes under the same preset and keep the full tool surface, including `cua_run_code`. Limiting `write` / `edit` to the note exceptions is a persona rule, not path enforcement; tool-surface narrowing is enforced by the guard. Known leak: `cua_run_code` is registered on dsh-cua's private child scope, so `tools.restrict()` cannot remove it from the tool schema or request header. The guard denies the coordinator's call at `tools/pre-execute` dispatch time with a model-readable reason — it is **not** removed from the request header. Workers and other presets are unaffected.
+Workers are sibling scopes under the same preset and keep the full tool surface, including `cua_run_code`. The coordinator's `write` / `edit` path limit is enforced at `tools/pre-execute` dispatch time: only `.dsh/chief/.gitignore`, `.dsh/chief/notes.md` and `.dsh/chief/next.md` are allowed (resolved against the live cwd and matched as whole absolute paths); every other path is denied with a prompt to hand project files to a worker. Tool-surface narrowing is enforced by the guard. Known leak: `cua_run_code` is registered on dsh-cua's private child scope, so `tools.restrict()` cannot remove it from the tool schema or request header. The guard denies the coordinator's call at `tools/pre-execute` dispatch time with a model-readable reason — it is **not** removed from the request header. Workers and other presets are unaffected.
 
 ## Context caps and worker reports
 
@@ -84,10 +84,10 @@ Every worker brief ends with the report convention: only the result, key evidenc
 ```sh
 npm run check
 # CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief
-# CHIEF-GUARD-TEST-OK 10 scenarios
+# CHIEF-GUARD-TEST-OK 15 scenarios
 ```
 
-The checks cover preset anchors, Timeline tool retention, the Todo fallback, context caps, absence of removed skills, guard syntax, the `cua_run_code` pre-execute denial and 10 mock scenarios. Measurements are in [docs/VERIFY.md](docs/VERIFY.md).
+The checks cover preset anchors, Timeline tool retention, the Todo fallback, context caps, absence of removed skills, guard syntax, the `cua_run_code` pre-execute denial and 15 mock scenarios. Measurements are in [docs/VERIFY.md](docs/VERIFY.md).
 
 ## Limits
 

@@ -48,7 +48,7 @@ Timeline 树、任务说明和进度由 DSH 的会话日志保存，不再另写
 - `tools.restrict` 重算有同步重入闸和 `tools/change` 监听；切 preset 或 dispose 时解除。
 - `cua_run_code` 在 dsh-cua 私有子 scope 注册，`tools.restrict()` 摘不掉，仍可能出现在工具 schema/请求头。运行时守卫在 `tools/pre-execute` 派发前拒绝总管的 `cua_run_code` 调用（deny + 模型可读原因），其余调用 `next()` 放行；worker 与其他 preset 不受影响，切 preset 或 dispose 时守卫随之解除。这是派发前拒绝，不是从请求头移除。
 
-`write` / `edit` 的路径限制只有人格约束，不是机制强制；宿主工具的收窄是机制。
+总管 `write` / `edit` 的路径限制在 `tools/pre-execute` 派发前做机制校验：只放行 `.dsh/chief/.gitignore`、`.dsh/chief/notes.md`、`.dsh/chief/next.md` 三个例外（按当前 cwd 解析成绝对路径后精确匹配），其余路径拒绝并提示项目文件一律派 worker 修改；worker 与其他 preset 不受此限。工具面收窄同样由 guard 机制执行。
 
 ## 上下文
 
