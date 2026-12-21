@@ -10,10 +10,15 @@ function setup() {
 
   const ctx = {
     logger: { info() {}, warn() {} },
-    on(event, fn) {
-      if (!listeners.has(event)) listeners.set(event, new Set())
-      listeners.get(event).add(fn)
-      return () => listeners.get(event)?.delete(fn)
+    on(event, fn, options = {}) {
+      if (!listeners.has(event)) listeners.set(event, [])
+      const chain = listeners.get(event)
+      if (options?.prepend) chain.unshift(fn)
+      else chain.push(fn)
+      return () => {
+        const i = chain.indexOf(fn)
+        if (i >= 0) chain.splice(i, 1)
+      }
     },
     effect(fn) { fn() },
     get(name) {
@@ -31,6 +36,18 @@ function setup() {
 
   const emit = (event, ...args) => {
     for (const fn of [...(listeners.get(event) ?? [])]) fn(...args)
+  }
+
+  // Cordis waterfall events: the last argument is `next()`, and an untouched
+  // `next()` resolves to { kind: 'allow' }. Mirror that so a test observes the
+  // exact decision object the dispatcher would receive.
+  const callPreExecute = (exec) => {
+    const chain = [...(listeners.get('tools/pre-execute') ?? [])]
+    const run = (index) => {
+      if (index >= chain.length) return Promise.resolve({ kind: 'allow' })
+      return chain[index](exec, () => run(index + 1))
+    }
+    return run(0)
   }
 
   function makeAgent({ id, owner, recorded = owner, child = false, initial = ['read', 'write', 'bash', 'web_search', 'plugin_manager'] }) {
@@ -57,7 +74,7 @@ function setup() {
     return agent
   }
 
-  return { ctx, emit, makeAgent, agents, get reentrant() { return reentrant } }
+  return { ctx, emit, callPreExecute, makeAgent, agents, get reentrant() { return reentrant } }
 }
 
 function testBasicNarrowing() {
@@ -159,10 +176,82 @@ function testTimelineToolsKept() {
   assert.deepEqual(worker.__denied(), [])
 }
 
+async function testCuaRunCodeDeniedForChiefCoordinator() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const main = s.makeAgent({ id: 'main', owner: 'chief' })
+  s.emit('agent/created', { agent: main })
+
+  const decision = await s.callPreExecute({ name: 'cua_run_code', agent: main })
+  assert.equal(decision.kind, 'deny', 'chief coordinator must be denied at dispatch time')
+  assert.match(decision.reason, /cua_run_code/)
+  assert.match(decision.reason, /总管禁用/)
+  assert.match(decision.reason, /定时器|sleep/)
+  assert.match(decision.reason, /shell/)
+  assert.match(decision.reason, /派单后结束回合/)
+
+  // Delegation must still work for every other tool.
+  assert.deepEqual(await s.callPreExecute({ name: 'read', agent: main }), { kind: 'allow' })
+}
+
+async function testCuaRunCodeAllowedForWorker() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true })
+  s.emit('agent/created', { agent: worker })
+  assert.deepEqual(
+    await s.callPreExecute({ name: 'cua_run_code', agent: worker }),
+    { kind: 'allow' },
+    'a chief worker keeps cua_run_code',
+  )
+}
+
+async function testCuaRunCodeAllowedOutsideChief() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const standard = s.makeAgent({ id: 'std', owner: 'standard' })
+  s.emit('agent/created', { agent: standard })
+  assert.deepEqual(
+    await s.callPreExecute({ name: 'cua_run_code', agent: standard }),
+    { kind: 'allow' },
+    'another preset must not be guarded',
+  )
+}
+
+async function testCuaRunCodeAllowedWhenDisabledOrSwitched() {
+  const off = setup()
+  apply(off.ctx, { presetId: 'chief', enabled: false })
+  const disabled = off.makeAgent({ id: 'off', owner: 'chief' })
+  off.emit('agent/created', { agent: disabled })
+  assert.deepEqual(
+    await off.callPreExecute({ name: 'cua_run_code', agent: disabled }),
+    { kind: 'allow' },
+    'enabled:false installs no guard',
+  )
+
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const main = s.makeAgent({ id: 'main', owner: 'chief' })
+  s.emit('agent/created', { agent: main })
+  assert.equal((await s.callPreExecute({ name: 'cua_run_code', agent: main })).kind, 'deny')
+
+  main.ctx.owner = 'standard'
+  s.emit('agent-preset/selected', 'main')
+  assert.deepEqual(
+    await s.callPreExecute({ name: 'cua_run_code', agent: main }),
+    { kind: 'allow' },
+    'switching the session away from chief lifts the guard',
+  )
+}
+
 testBasicNarrowing()
 testNewToolAndPresetSwitch()
 testInitialFallbackAndDispose()
 testDisabled()
 testWaitAgentWithheld()
 testTimelineToolsKept()
-console.log('CHIEF-GUARD-TEST-OK 6 scenarios')
+await testCuaRunCodeDeniedForChiefCoordinator()
+await testCuaRunCodeAllowedForWorker()
+await testCuaRunCodeAllowedOutsideChief()
+await testCuaRunCodeAllowedWhenDisabledOrSwitched()
+console.log('CHIEF-GUARD-TEST-OK 10 scenarios')

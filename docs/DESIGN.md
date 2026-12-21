@@ -45,7 +45,8 @@ Timeline 树、任务说明和进度由 DSH 的会话日志保存，不再另写
 - 保留只读核对、委派、后台回收、用户交互、goal 与 Timeline 工具；`write` / `edit` 仅用于备注与继续卡两个例外。
 - 保留 5 个 Timeline 工具（`timeline_tree` `timeline_tasks` `timeline_pull` `timeline_read` `timeline_reply`），以及回退的 `todo_write`。
 - 不保留 `wait_agent`：它会阻塞主对话的下一步入站消息。派单后结束回合，worker 完成会开新回合。
-- `tools.restrict` 重算有同步重入闸和 `tools/change` 监听；切 preset 或 dispose 时解除。`cua_run_code` 在子 scope 注册，仍摘不掉。
+- `tools.restrict` 重算有同步重入闸和 `tools/change` 监听；切 preset 或 dispose 时解除。
+- `cua_run_code` 在 dsh-cua 私有子 scope 注册，`tools.restrict()` 摘不掉，仍可能出现在工具 schema/请求头。运行时守卫在 `tools/pre-execute` 派发前拒绝总管的 `cua_run_code` 调用（deny + 模型可读原因），其余调用 `next()` 放行；worker 与其他 preset 不受影响，切 preset 或 dispose 时守卫随之解除。这是派发前拒绝，不是从请求头移除。
 
 `write` / `edit` 的路径限制只有人格约束，不是机制强制；宿主工具的收窄是机制。
 

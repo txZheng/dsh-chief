@@ -1,5 +1,35 @@
 # 验证记录
 
+## 2026-12-21 · 运行时封堵总管的 `cua_run_code` 等待旁路
+
+### 依据（lead 实测，measured）
+
+- 真实 chief 会话 `session-5660d7fc…` 第 5 次 `/compact` 后，总管在 turn 133（90.5 分钟、344 步）用 `cua_run_code` 执行 `await new Promise(r => setTimeout(r, …))` 等 worker，共 94 次、申请等待合计 1,938 秒；同轮 `list_agents` 9 次、带 `child_process` 的 `cua_run_code` 145 次。人格里「不要轮询 `list_agents`、不要 sleep 等它」没被压缩掉，因此从运行时堵工具，不只改提示词。
+- 总管请求头里始终有 `cua_run_code`：`dsh-cua` 经私有 PTC 子 scope 注册，`tools.restrict()` 收窄摘不掉。本轮机制是在 `tools/pre-execute` 派发前拒绝总管调用，**不声称已从请求头移除**；worker 保留该工具。
+
+### 先红后绿（measured）
+
+- 先只改 `scripts/guard.test.mjs`：mock 支持 `tools/pre-execute` waterfall 的调用与 `next()`，新增 4 个场景，未动实现。`node scripts/guard.test.mjs` → exit 1，`AssertionError: chief coordinator must be denied at dispatch time`，`'allow' !== 'deny'`（guard.test.mjs:186，actual `allow` / expected `deny`）。
+- `presets/chief/guard.mjs` 注册 `tools/pre-execute` waterfall：仅 `exec.name === 'cua_run_code'` 且 `exec.agent` 非 child、属于 chief preset 时返回 `{ kind: 'deny', reason: '…' }`，其余 `return next()`。默认白名单与 `tools.restrict` 逻辑保留；监听器有显式 disposer，随 context/effect dispose。
+- `cordis.patch.yml`「派单与验收」显式写明总管禁用 `cua_run_code`，不能用它 sleep 等待、定时器/轮询等 worker 或跑 shell。人格 35 行不变，2,138 → 2,196 字符（+58）。
+- `scripts/check.mjs` 新增 pre-execute 注册、`cua_run_code` 守卫与 deny 决策、`DEFAULT_KEEP` 与 `chief-narrow.keep` 均不得含 `cua_run_code`、人格禁用规则、四份文档同步检查。
+- 改后 `npm run check` exit 0：`CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief`、`CHIEF-GUARD-TEST-OK 10 scenarios`；`git diff --check` exit 0。
+
+### 场景（measured）
+
+10 个 mock 场景：原有 6 个 + 总管 `cua_run_code` deny（reason 含工具名、总管禁用、定时器/shell 等待、派单后结束回合；其余工具仍 allow）、chief worker allow、非 chief preset allow、`enabled:false` 与切走 preset allow。
+
+### 真实运行时复测（lead，measured）
+
+- 环境：隔离 `DSH_HOME` 的 DSH `0.3.0-rc.4` headless 进程，挂载仓库当前 `dsh-chief` 与 `dsh-cua`，真实模型路由 `deepseek-official/deepseek-flash`（不是 mock）。标准 `dsh-headless` 不选 preset，测试副本只在建 Agent 的 `setup` 中加 `agentPresets.mount(agentCtx, 'chief')`；仓库生产代码未为测试改动。
+- 新会话 `session-12718748-3c2e-4ccb-a362-254fb8dbe30a`：`agent-preset/selected` seq 4 为 `chief`；`system/message` seq 8 为 23,061 字符，含「总管模式」与新增「总管禁用 `cua_run_code`」规则；`request/header` seq 14 有 26 个工具，`cua_run_code` 在列、`wait_agent` 与 `bash` 不在列。
+- 真实模型按授权探针调用 `cua_run_code`（`tool/call` seq 21，入参 `inspect("headless-cua-guard-probe")`）。`tool/result` seq 22 `isError: true`，返回原文：`Error: 总管禁用 cua_run_code：不能用它 sleep/定时器等待、轮询 worker 或跑 shell；派单后结束回合，worker 完成会开新回合。` 进程 exit 0，turn 1 两步后 `completed`，未产生任何 sleep 或实际探测输出。模型最终回复原文转交了该拒绝信息。
+- 运行中的 Desktop 宿主不会热加载这份 raw `guard.mjs`：改动后新建的桌面测试会话仍载入旧 31,119 字符人格，`cua_run_code` 探针成功返回，说明旧模块仍在缓存。`plugin_manager set_bundle` 关闭再开启 `dsh-chief` 返回 `restart-required: unmanaged-plugin`；profile 选择已恢复为启用。桌面需重启宿主后才会用新 guard；上面隔离新进程已实测新代码生效。
+
+### 未覆盖
+
+- 未在重启后的 Desktop GUI 里再做一次交互式总管会话；现有真机证据来自隔离的 0.3.0-rc.4 运行时真实模型调用。worker 保留 `cua_run_code` 由 10 个 mock 场景中的 worker allow 覆盖，未单独花真实 worker 调用复测。工具 schema/请求头仍列出 `cua_run_code`，机制是派发前拒绝，不是移除 schema。
+
 ## 2026-12-19 · 默认新开 worker、仅同任务续接
 
 ### 依据（measured）

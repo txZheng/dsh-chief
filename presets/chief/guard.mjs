@@ -241,6 +241,23 @@ export function apply(ctx, config) {
     return next()
   }, { prepend: true })
 
+  // `cua_run_code` is registered on a private child scope of dsh-cua, so
+  // `tools.restrict()` cannot remove it from the coordinator's tool schema.
+  // Deny the call before dispatch instead. The listener sits on the plugin
+  // context and therefore sees every agent's calls: the agent check below is
+  // what keeps workers and other presets untouched. `next()` preserves the
+  // waterfall for everything else.
+  const offPreExecute = ctx.on('tools/pre-execute', (exec, next) => {
+    const agent = exec?.agent
+    if (exec?.name === 'cua_run_code' && agent && !isChildAgent(agent) && belongsToChief(agent)) {
+      return {
+        kind: 'deny',
+        reason: '总管禁用 cua_run_code：不能用它 sleep/定时器等待、轮询 worker 或跑 shell；派单后结束回合，worker 完成会开新回合。',
+      }
+    }
+    return next()
+  }, { prepend: true })
+
   // Covers a guard that is mounted after some agents already exist (preset
   // reload, for example). On a normal first mount this list is empty.
   try {
@@ -252,6 +269,9 @@ export function apply(ctx, config) {
 
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
+      // Cordis also disposes ctx.on listeners with the context; disposing here
+      // keeps an explicit handle so a preset reload cannot leave a stale deny.
+      if (typeof offPreExecute === 'function') offPreExecute()
       for (const agent of [...tracked.values()]) lift(agent)
     })
   }

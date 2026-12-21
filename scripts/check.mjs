@@ -145,6 +145,22 @@ check(existsSync(join(root, 'LICENSE')), 'root LICENSE is missing')
 check(!existsSync(join(root, 'LICENSE-third-party-dsh-multitask')), 'third-party license should be gone after the guard rewrite')
 check(!read(guard).includes('dsh-multitask'), 'guard.mjs must not reference dsh-multitask')
 
+// `cua_run_code` is registered on dsh-cua's private child scope, so a narrow
+// roster cannot hide it. The coordinator is denied at pre-execute dispatch;
+// workers and other presets keep the tool. Docs must not claim header removal.
+const guardText = read(guard)
+check(/ctx\.on\('tools\/pre-execute'/.test(guardText), 'guard.mjs must register a tools/pre-execute waterfall listener')
+check(/name\s*===\s*'cua_run_code'/.test(guardText), 'guard.mjs must guard cua_run_code by name')
+check(guardText.includes("kind: 'deny'"), 'guard.mjs must return a deny decision')
+check(!/^\s+'cua_run_code',\s*$/m.test(guardText), 'guard.mjs DEFAULT_KEEP must not include cua_run_code')
+check(!/^\s+- cua_run_code\s*$/m.test(patch), 'chief-narrow.keep must not include cua_run_code')
+check(patch.includes('总管禁用 `cua_run_code`'), 'cordis.patch.yml persona must state the cua_run_code ban')
+for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md', 'docs/VERIFY.md']) {
+  const text = read(doc)
+  check(text.includes('cua_run_code'), `${doc} must describe the cua_run_code guard`)
+  check(text.includes('pre-execute'), `${doc} must state the guard runs at pre-execute dispatch`)
+}
+
 for (const doc of ['README.md', 'README.zh.md', 'docs/DESIGN.md', 'docs/VERIFY.md']) {
   check(existsSync(join(root, doc)), `${doc} is missing`)
 }

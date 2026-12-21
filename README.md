@@ -8,7 +8,7 @@
 
 | Mechanism | Where | One line |
 |---|---|---|
-| Narrow coordination | `presets/chief/guard.mjs` | The main conversation reads, dispatches and checks progress; shell, code reading and project edits go to workers. |
+| Narrow coordination | `presets/chief/guard.mjs` | The main conversation reads, dispatches and checks progress; shell, code reading and project edits go to workers, and the coordinator's `cua_run_code` is denied at dispatch. |
 | Goals and task list | Native goal + Timeline | `create_goal` holds long-running outcomes; `timeline_tree` / `timeline_tasks` split deliverables and record status. |
 | Verification | Persona + fresh subagent | Small items are self-checked; everything else gets independent verification. No pass, no "done". |
 | Context economy | Tool caps + fresh workers by default + reports | Start a fresh worker by default; read only needed line ranges; worker reports carry results, evidence, risks and next steps. |
@@ -54,9 +54,9 @@ The whitelist in `presets/chief/guard.mjs` narrows each agent's own scope:
 - Interaction: `ask_user_question` `present` `skill` `exit_plan_mode`
 - Direct writes: `write` `edit`, for the two optional-file exceptions above only
 
-`wait_agent` is deliberately absent: it blocks the coordinator's next inbox input. After dispatching, do anything independent that remains, then end the turn; a worker completion starts a new turn, and user messages are handled meanwhile.
+`wait_agent` is deliberately absent: it blocks the coordinator's next inbox input. After dispatching, do anything independent that remains, then end the turn; a worker completion starts a new turn, and user messages are handled meanwhile. `cua_run_code` is denied for the same reason: no timer waits, polling or shell fallback.
 
-Workers are sibling scopes under the same preset and keep the full tool surface. Limiting `write` / `edit` to the note exceptions is a persona rule, not path enforcement; tool-surface narrowing is enforced by the guard. Known leak: `cua_run_code` is registered on a child scope and `tools.restrict()` cannot remove it.
+Workers are sibling scopes under the same preset and keep the full tool surface, including `cua_run_code`. Limiting `write` / `edit` to the note exceptions is a persona rule, not path enforcement; tool-surface narrowing is enforced by the guard. Known leak: `cua_run_code` is registered on dsh-cua's private child scope, so `tools.restrict()` cannot remove it from the tool schema or request header. The guard denies the coordinator's call at `tools/pre-execute` dispatch time with a model-readable reason — it is **not** removed from the request header. Workers and other presets are unaffected.
 
 ## Context caps and worker reports
 
@@ -76,17 +76,18 @@ Every worker brief ends with the report convention: only the result, key evidenc
 - Installation adds it to the `desktop` profile's bundle layer. The preset appears in the mode selector for **new sessions**; existing sessions keep their current composition.
 - Activation depends on the `agentPresets` registry, which desktop/web profiles include. A failed load leaves the preset listed with diagnostics.
 - This local MVP wires its guard by absolute path in `cordis.patch.yml`: `/Users/sugar/dsh-test/dsh-chief/presets/chief/guard.mjs`. Change that one path if the repository moves.
-- Timeline ships with DSH as an optional plugin; without it the chief falls back to `todo_write`. Preset changes apply to new sessions; existing sessions keep their composition. In this test a new session loaded the revised persona without restarting the app.
+- Timeline ships with DSH as an optional plugin; without it the chief falls back to `todo_write`. Preset changes apply to new sessions; existing sessions keep their composition.
+- Measured on DSH 0.3.0-rc.4: an already-running Desktop host may keep the old persona and raw `guard.mjs` cached even for a new session; `plugin_manager set_bundle` reports `restart-required: unmanaged-plugin`. Restart DSH after upgrading `dsh-chief`, then open a new chief session. A fresh isolated process was verified to load the new guard.
 
 ## Verify
 
 ```sh
 npm run check
 # CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief
-# CHIEF-GUARD-TEST-OK 6 scenarios
+# CHIEF-GUARD-TEST-OK 10 scenarios
 ```
 
-The checks cover preset anchors, Timeline tool retention, the Todo fallback, context caps, absence of removed skills, guard syntax and 6 mock scenarios. Measurements are in [docs/VERIFY.md](docs/VERIFY.md).
+The checks cover preset anchors, Timeline tool retention, the Todo fallback, context caps, absence of removed skills, guard syntax, the `cua_run_code` pre-execute denial and 10 mock scenarios. Measurements are in [docs/VERIFY.md](docs/VERIFY.md).
 
 ## Limits
 

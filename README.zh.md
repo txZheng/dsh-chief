@@ -8,7 +8,7 @@
 
 | 机制 | 落点 | 一句话 |
 |---|---|---|
-| 窄主编排 | `presets/chief/guard.mjs` | 主对话只读、派单、看进度；跑命令、读上下文、改项目文件都交给 worker。 |
+| 窄主编排 | `presets/chief/guard.mjs` | 主对话只读、派单、看进度；跑命令、读上下文、改项目文件都交给 worker；总管的 `cua_run_code` 在派发前被拒。 |
 | 目标与任务表 | 原生 goal + Timeline | `create_goal` 记长目标；`timeline_tree` / `timeline_tasks` 拆交付物、记状态。 |
 | 验收 | 人格规则 + fresh subagent | 小件总管自验，其余独立验收；通过前不说「完成」。 |
 | 省上下文 | 工具上限 + 默认新开 worker + 回传 | 默认新开 worker；只读需要的行段；worker 回传只给结果、证据、风险和下一步。 |
@@ -54,9 +54,9 @@
 - 交互：`ask_user_question` `present` `skill` `exit_plan_mode`
 - 直接写文件：`write` `edit`，只用于上面两种备注例外
 
-`wait_agent` 刻意不在白名单里：它会挡住主对话下一步入站消息。派完单还有独立的事就接着做，没有就结束回合；worker 完成会开新回合，期间照常处理用户消息。
+`wait_agent` 刻意不在白名单里：它会挡住主对话下一步入站消息。派完单还有独立的事就接着做，没有就结束回合；worker 完成会开新回合，期间照常处理用户消息。`cua_run_code` 同理对总管禁用：不能用定时器等待、轮询或跑 shell。
 
-worker 是同一 preset 下的兄弟 scope，保留完整工具面。`write` / `edit` 只限备注例外是人格约束，不是路径级机制；工具面收窄是机制。已知 `cua_run_code` 在子 scope 注册，`tools.restrict()` 摘不掉。
+worker 是同一 preset 下的兄弟 scope，保留完整工具面，包括 `cua_run_code`。`write` / `edit` 只限备注例外是人格约束，不是路径级机制；工具面收窄是机制。已知 `cua_run_code` 在 dsh-cua 私有子 scope 注册，`tools.restrict()` 摘不掉，仍会出现在工具 schema 和请求头里；守卫改为在 `tools/pre-execute` 派发前拒绝总管调用，不是从请求头移除。worker 和其他 preset 不受影响。
 
 ## 上下文上限与 worker 回传
 
@@ -76,17 +76,18 @@ worker 是同一 preset 下的兄弟 scope，保留完整工具面。`write` / `
 - 安装会挂进 `desktop` profile 的 bundle 层。新 preset 出现在**新建会话**的模式选择器里；已存在的会话保留原来的组合。
 - 生效依赖 `agentPresets` 注册表（desktop/web profile 自带）。装载失败时该 preset 留在名册里带诊断。
 - 本 MVP 的 `cordis.patch.yml` 用绝对路径 `/Users/sugar/dsh-test/dsh-chief/presets/chief/guard.mjs`；仓库搬走后改这一处。
-- Timeline 可由 profile 自带；没启用时总管退回 `todo_write`。preset 改动对新建会话生效，旧会话保留原组合；本次实测无需重启 app，新建会话即加载新人格。
+- Timeline 可由 profile 自带；没启用时总管退回 `todo_write`。preset 改动对新建会话生效，旧会话保留原组合。
+- 实测（DSH 0.3.0-rc.4）：人格和 guard 改动对已经运行的 Desktop 宿主可能仍是旧缓存，新建会话也不会重载 raw `guard.mjs`；`plugin_manager set_bundle` 会返回 `restart-required: unmanaged-plugin`。升级 `dsh-chief` 后重启 DSH，再新开总管会话；隔离的新进程已实测加载新 guard。
 
 ## 验证
 
 ```sh
 npm run check
 # CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief
-# CHIEF-GUARD-TEST-OK 6 scenarios
+# CHIEF-GUARD-TEST-OK 10 scenarios
 ```
 
-检查覆盖 preset 关键项、Timeline 工具放行、回退、工具上限、已删技能无引用、guard 语法与 6 个 mock 场景。实测记录见 [docs/VERIFY.md](docs/VERIFY.md)。
+检查覆盖 preset 关键项、Timeline 工具放行、回退、工具上限、已删技能无引用、guard 语法、`cua_run_code` 的 pre-execute 拒绝与 10 个 mock 场景。实测记录见 [docs/VERIFY.md](docs/VERIFY.md)。
 
 ## 边界
 
