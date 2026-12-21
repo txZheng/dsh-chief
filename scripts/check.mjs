@@ -156,8 +156,8 @@ check(guardText.includes("kind: 'deny'"), 'guard.mjs must return a deny decision
 check(!/^\s+'cua_run_code',\s*$/m.test(guardText), 'guard.mjs DEFAULT_KEEP must not include cua_run_code')
 check(!/^\s+- cua_run_code\s*$/m.test(patch), 'chief-narrow.keep must not include cua_run_code')
 check(patch.includes('总管禁用 `cua_run_code`'), 'cordis.patch.yml persona must state the cua_run_code ban')
+// Home AGENTS.md is a local developer file; CI runners have no such file, so its absence is skipped.
 const homeAgents = join(homedir(), '.dsh', 'AGENTS.md')
-check(existsSync(homeAgents), `home AGENTS.md is missing: ${homeAgents}`)
 if (existsSync(homeAgents)) {
   const homeAgentsText = readFileSync(homeAgents, 'utf8')
   check(!homeAgentsText.includes('总管禁用 `cua_run_code`'), 'home AGENTS.md must not carry the cua_run_code ban (chief persona owns it)')
