@@ -40,7 +40,7 @@ Timeline 树、任务说明和进度由 DSH 的会话日志保存，不再另写
 
 ## 模型路由
 
-默认派原生 `subagent`（`provider: "dsh-opencode-go"`：`deepseek-v4.1-flash` 常规默认、`hy4-flash` 轻量/批量）。仅在原生 1–2 次未解的技术难题或架构/跨模块高风险评审时，由总管主对话升级 `antigravity`（`fast` / 只读 `deep`），每个用户目标默认预算 ≤2 次、并发 1，完成后交回原生 worker 整合与验收。
+默认派原生 `subagent`（`provider: "dsh-opencode-go"`：`deepseek-v4.1-flash` 常规默认、`hy4-flash` 轻量/批量）。第一级升级 `fast`：原生已认真尝试 1–2 次仍未解决的具体技术难题，或疑难并发、性能、安全、陌生协议、复杂 API 行为，才由总管主对话派 `antigravity(slot: "fast")`（当前 `gemini-helium` + `medium`），默认 `mode: "auto"`（不传 `mode: "plan"`），允许在当前工作区直接定位、修改文件并运行必要验证。第二级升级 `deep`：用户明确要方案、规划、设计、架构/方案评审，或存在明显架构不确定性、跨模块根因难定位、需要设计方案、重大取舍或高风险评审时，从一开始直接派 `antigravity(slot: "deep")`（当前 `gemini-4-neon` + `high`），不先走 `fast`；默认 `mode: "auto"`（不传 `mode: "plan"`），允许按任务需要直接改文件并验证，不附加默认只读限制，仅当用户明确只要方案、不要改文件时才在 prompt 中要求不改。每个用户目标默认最多 2 次 Antigravity 委派（`fast` 与 `deep` 合计）、同一时间默认只运行 1 个；brief 自包含（工作目录、相关文件、已有尝试与证据、目标、验收方式），完成后按用户任务正常验收，返工由总管重新委派。不因任务大、文件多、上下文长而升级，这些优先拆成原生任务，Antigravity 不承担常规批量工作。
 
 ## 守卫
 
