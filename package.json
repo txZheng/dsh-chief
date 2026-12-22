@@ -1,6 +1,6 @@
 {
   "name": "dsh-chief",
-  "version": "0.5.1",
+  "version": "1.0.0",
   "description": "总管模式（Super-agent）：对结果负责的 DSH 会话模式。原生目标与 Timeline 管进度，窄主编排，轻量验收。",
   "license": "MIT",
   "type": "module",

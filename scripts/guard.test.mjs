@@ -42,9 +42,6 @@ function setup() {
     for (const fn of [...(listeners.get(event) ?? [])]) fn(...args)
   }
 
-  // Cordis waterfall events: the last argument is `next()`, and an untouched
-  // `next()` resolves to { kind: 'allow' }. Mirror that so a test observes the
-  // exact decision object the dispatcher would receive.
   const callPreExecute = (exec) => {
     const chain = [...(listeners.get('tools/pre-execute') ?? [])]
     const run = (index) => {
@@ -95,11 +92,12 @@ function testBasicNarrowing() {
   s.emit('agent/created', { agent: worker })
   s.emit('agent/created', { agent: standard })
 
-  assert.deepEqual(main.__denied().sort(), ['bash', 'plugin_manager', 'web_search'])
+  assert.deepEqual(main.__denied().sort(), ['plugin_manager', 'web_search'])
   assert.deepEqual(worker.__denied(), [])
   assert.deepEqual(standard.__denied(), [])
   assert.ok(!main.__denied().includes('read'))
   assert.ok(!main.__denied().includes('write'))
+  assert.ok(!main.__denied().includes('bash'))
   assert.equal(s.reentrant, 1, 'a self-triggered tools/change must not cause a second restrict call')
 }
 
@@ -108,9 +106,8 @@ function testNewToolAndPresetSwitch() {
   apply(s.ctx, { presetId: 'chief' })
   const main = s.makeAgent({ id: 'main', owner: 'chief' })
   s.emit('agent/created', { agent: main })
-  assert.deepEqual(main.__denied().sort(), ['bash', 'plugin_manager', 'web_search'])
+  assert.deepEqual(main.__denied().sort(), ['plugin_manager', 'web_search'])
 
-  // A newly registered tool must be withheld on the next sync.
   main.__base.push('dynamic_tool')
   s.emit('tools/change')
   assert.ok(main.__denied().includes('dynamic_tool'))
@@ -121,16 +118,15 @@ function testNewToolAndPresetSwitch() {
 
   main.ctx.owner = 'chief'
   s.emit('agent-preset/selected', 'main')
-  assert.deepEqual(main.__denied().sort(), ['bash', 'dynamic_tool', 'plugin_manager', 'web_search'])
+  assert.deepEqual(main.__denied().sort(), ['dynamic_tool', 'plugin_manager', 'web_search'])
 }
 
 function testInitialFallbackAndDispose() {
   const s = setup()
   apply(s.ctx, { presetId: 'chief' })
-  // Live composed preset is momentarily unreadable; the recorded session preset still says chief.
   const main = s.makeAgent({ id: 'main', owner: undefined, recorded: 'chief' })
   s.emit('agent/created', { agent: main })
-  assert.deepEqual(main.__denied().sort(), ['bash', 'plugin_manager', 'web_search'])
+  assert.deepEqual(main.__denied().sort(), ['plugin_manager', 'web_search'])
 
   s.emit('agent/disposed', { agent: main })
   assert.deepEqual(main.__denied(), [])
@@ -152,7 +148,6 @@ function testWaitAgentWithheld() {
   s.emit('agent/created', { agent: main })
   assert.deepEqual(main.ctx.tools.getAll().map(t => t.name), ['read', 'write'])
 
-  // Workers keep the full roster, including wait_agent.
   const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true, initial: [...roster] })
   s.emit('agent/created', { agent: worker })
   assert.deepEqual(worker.__denied(), [])
@@ -163,22 +158,21 @@ function testTimelineToolsKept() {
   const s = setup()
   apply(s.ctx, { presetId: 'chief' })
   const roster = [
-    'read', 'write', 'edit',
+    'read', 'write', 'edit', 'bash',
     'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
     'todo_write', 'create_goal', 'get_goal', 'update_goal',
-    'bash', 'plugin_manager',
+    'plugin_manager',
   ]
   const main = s.makeAgent({ id: 'main', owner: 'chief', initial: roster })
   s.emit('agent/created', { agent: main })
 
-  assert.deepEqual(main.__denied().sort(), ['bash', 'plugin_manager'])
+  assert.deepEqual(main.__denied().sort(), ['plugin_manager'])
   assert.deepEqual(
     main.ctx.tools.getAll().map(t => t.name),
-    roster.filter(name => name !== 'bash' && name !== 'plugin_manager'),
+    roster.filter(name => name !== 'plugin_manager'),
   )
   assert.ok(main.__denied().every(name => !name.startsWith('timeline_')))
 
-  // Workers still own their full roster and the Timeline tools they use.
   const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true, initial: roster })
   s.emit('agent/created', { agent: worker })
   assert.deepEqual(worker.__denied(), [])
@@ -191,14 +185,13 @@ async function testCuaRunCodeDeniedForChiefCoordinator() {
   s.emit('agent/created', { agent: main })
 
   const decision = await s.callPreExecute({ name: 'cua_run_code', agent: main })
-  assert.equal(decision.kind, 'deny', 'chief coordinator must be denied at dispatch time')
+  assert.equal(decision.kind, 'deny')
   assert.match(decision.reason, /cua_run_code/)
   assert.match(decision.reason, /总管禁用/)
   assert.match(decision.reason, /定时器|sleep/)
   assert.match(decision.reason, /shell/)
   assert.match(decision.reason, /派单后结束回合/)
 
-  // Delegation must still work for every other tool.
   assert.deepEqual(await s.callPreExecute({ name: 'read', agent: main }), { kind: 'allow' })
 }
 
@@ -207,11 +200,7 @@ async function testCuaRunCodeAllowedForWorker() {
   apply(s.ctx, { presetId: 'chief' })
   const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true })
   s.emit('agent/created', { agent: worker })
-  assert.deepEqual(
-    await s.callPreExecute({ name: 'cua_run_code', agent: worker }),
-    { kind: 'allow' },
-    'a chief worker keeps cua_run_code',
-  )
+  assert.deepEqual(await s.callPreExecute({ name: 'cua_run_code', agent: worker }), { kind: 'allow' })
 }
 
 async function testCuaRunCodeAllowedOutsideChief() {
@@ -219,11 +208,7 @@ async function testCuaRunCodeAllowedOutsideChief() {
   apply(s.ctx, { presetId: 'chief' })
   const standard = s.makeAgent({ id: 'std', owner: 'standard' })
   s.emit('agent/created', { agent: standard })
-  assert.deepEqual(
-    await s.callPreExecute({ name: 'cua_run_code', agent: standard }),
-    { kind: 'allow' },
-    'another preset must not be guarded',
-  )
+  assert.deepEqual(await s.callPreExecute({ name: 'cua_run_code', agent: standard }), { kind: 'allow' })
 }
 
 async function testCuaRunCodeAllowedWhenDisabledOrSwitched() {
@@ -231,11 +216,7 @@ async function testCuaRunCodeAllowedWhenDisabledOrSwitched() {
   apply(off.ctx, { presetId: 'chief', enabled: false })
   const disabled = off.makeAgent({ id: 'off', owner: 'chief' })
   off.emit('agent/created', { agent: disabled })
-  assert.deepEqual(
-    await off.callPreExecute({ name: 'cua_run_code', agent: disabled }),
-    { kind: 'allow' },
-    'enabled:false installs no guard',
-  )
+  assert.deepEqual(await off.callPreExecute({ name: 'cua_run_code', agent: disabled }), { kind: 'allow' })
 
   const s = setup()
   apply(s.ctx, { presetId: 'chief' })
@@ -245,11 +226,7 @@ async function testCuaRunCodeAllowedWhenDisabledOrSwitched() {
 
   main.ctx.owner = 'standard'
   s.emit('agent-preset/selected', 'main')
-  assert.deepEqual(
-    await s.callPreExecute({ name: 'cua_run_code', agent: main }),
-    { kind: 'allow' },
-    'switching the session away from chief lifts the guard',
-  )
+  assert.deepEqual(await s.callPreExecute({ name: 'cua_run_code', agent: main }), { kind: 'allow' })
 }
 
 const WRITE_EDIT_DENY_REASON = /项目文件一律派 worker 修改/
@@ -268,11 +245,7 @@ async function testChiefWriteEditAllowedExceptionPaths() {
   ]
   for (const file_path of allowed) {
     for (const name of ['write', 'edit']) {
-      assert.deepEqual(
-        await s.callPreExecute(writeExec(name, main, { file_path })),
-        { kind: 'allow' },
-        `${name} ${file_path} must be allowed for the chief coordinator`,
-      )
+      assert.deepEqual(await s.callPreExecute(writeExec(name, main, { file_path })), { kind: 'allow' })
     }
   }
 }
@@ -291,13 +264,13 @@ async function testChiefWriteEditDeniedProjectFiles() {
   for (const file_path of denied) {
     for (const name of ['write', 'edit']) {
       const decision = await s.callPreExecute(writeExec(name, main, { file_path }))
-      assert.equal(decision.kind, 'deny', `${name} ${file_path} must be denied for the chief coordinator`)
+      assert.equal(decision.kind, 'deny')
       assert.match(decision.reason, WRITE_EDIT_DENY_REASON)
     }
   }
   for (const name of ['write', 'edit']) {
     const decision = await s.callPreExecute(writeExec(name, main, {}))
-    assert.equal(decision.kind, 'deny', `${name} without file_path must be denied`)
+    assert.equal(decision.kind, 'deny')
     assert.match(decision.reason, WRITE_EDIT_DENY_REASON)
   }
 }
@@ -310,11 +283,7 @@ async function testWriteEditAllowedForChiefWorker() {
 
   for (const file_path of ['src/app.js', 'README.md']) {
     for (const name of ['write', 'edit']) {
-      assert.deepEqual(
-        await s.callPreExecute(writeExec(name, worker, { file_path })),
-        { kind: 'allow' },
-        `a chief worker keeps ${name} on ${file_path}`,
-      )
+      assert.deepEqual(await s.callPreExecute(writeExec(name, worker, { file_path })), { kind: 'allow' })
     }
   }
 }
@@ -328,11 +297,7 @@ async function testWriteEditAllowedOutsideChief() {
 
     for (const file_path of ['src/app.js', 'README.md', '~/.dsh/chief/notes.md', '../outside.md']) {
       for (const name of ['write', 'edit']) {
-        assert.deepEqual(
-          await s.callPreExecute(writeExec(name, agent, { file_path })),
-          { kind: 'allow' },
-          `a ${owner} agent keeps ${name} on ${file_path}`,
-        )
+        assert.deepEqual(await s.callPreExecute(writeExec(name, agent, { file_path })), { kind: 'allow' })
       }
     }
   }
@@ -345,14 +310,118 @@ async function testWriteEditUsesLiveWorkingDirectory() {
   s.emit('agent/created', { agent: main })
 
   s.setWorkingDirectory(main.session, '/repo')
-  assert.deepEqual(
-    await s.callPreExecute(writeExec('write', main, { file_path: '.dsh/chief/notes.md' })),
-    { kind: 'allow' },
-    'a relative path resolves against the live working directory',
-  )
+  assert.deepEqual(await s.callPreExecute(writeExec('write', main, { file_path: '.dsh/chief/notes.md' })), { kind: 'allow' })
   const stale = await s.callPreExecute(writeExec('write', main, { file_path: '/workspace/.dsh/chief/notes.md' }))
-  assert.equal(stale.kind, 'deny', 'the absolute target under the stale header cwd is denied')
+  assert.equal(stale.kind, 'deny')
   assert.match(stale.reason, WRITE_EDIT_DENY_REASON)
+}
+
+const BASH_DENY_RE = /总管 bash 仅限只读核对与确定性本地门禁/
+
+async function testChiefBashReadOnlyAndVerifyAllowed() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const main = s.makeAgent({ id: 'main', owner: 'chief' })
+  s.emit('agent/created', { agent: main })
+
+  const allowed = [
+    'git status -sb',
+    'git diff --stat',
+    'git -C /repo log -n 5 --oneline',
+    'git tag -l',
+    'git branch -a',
+    'ls -la && pwd',
+    'git log -n 10 --oneline | head -n 5',
+    'npm run check',
+    'npm --prefix /repo run test',
+    'python3 selftest.py',
+    'pytest -q',
+    'node --check presets/chief/guard.mjs',
+    'node scripts/check.mjs && node scripts/guard.test.mjs',
+  ]
+  for (const command of allowed) {
+    assert.deepEqual(
+      await s.callPreExecute({ name: 'bash', agent: main, arguments: { command } }),
+      { kind: 'allow' },
+      `chief bash should allow read-only/check command: ${command}`,
+    )
+  }
+}
+
+async function testChiefBashMutationsAndBypassDenied() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const main = s.makeAgent({ id: 'main', owner: 'chief' })
+  s.emit('agent/created', { agent: main })
+
+  const denied = [
+    '',
+    'git add .',
+    'git commit -m "test"',
+    'git push origin main',
+    'git tag v1.0.0',
+    'git branch -D feat',
+    'rm -rf /tmp/x',
+    'echo hi > out.txt',
+    'git status && rm -f a.txt',
+    'echo $(whoami)',
+    'echo `id`',
+    'sleep 5',
+    'curl https://example.com',
+    'python3 -c "print(1)"',
+    'npm install lodash',
+    'git status &',
+  ]
+  for (const command of denied) {
+    const decision = await s.callPreExecute({ name: 'bash', agent: main, arguments: { command } })
+    assert.equal(decision.kind, 'deny', `chief bash must deny: ${command}`)
+    assert.match(decision.reason, BASH_DENY_RE)
+  }
+}
+
+async function testBashUnrestrictedForWorkerAndOtherPresets() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true })
+  const standard = s.makeAgent({ id: 'std', owner: 'standard' })
+  s.emit('agent/created', { agent: worker })
+  s.emit('agent/created', { agent: standard })
+
+  for (const agent of [worker, standard]) {
+    for (const command of ['git commit -m "ok"', 'git push origin main', 'echo hi > f.txt']) {
+      assert.deepEqual(
+        await s.callPreExecute({ name: 'bash', agent, arguments: { command } }),
+        { kind: 'allow' },
+      )
+    }
+  }
+}
+
+async function testChiefSendMessageCapPerWorker() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief', maxSendPerWorker: 2 })
+  const main = s.makeAgent({ id: 'main', owner: 'chief' })
+  const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true })
+  const standard = s.makeAgent({ id: 'std', owner: 'standard' })
+  s.emit('agent/created', { agent: main })
+  s.emit('agent/created', { agent: worker })
+  s.emit('agent/created', { agent: standard })
+
+  // Coordinator gets up to 2 send_message calls per worker; 3rd is denied.
+  assert.deepEqual(await s.callPreExecute({ name: 'send_message', agent: main, arguments: { agent: 'w1', message: '1' } }), { kind: 'allow' })
+  assert.deepEqual(await s.callPreExecute({ name: 'send_message', agent: main, arguments: { agent: 'w1', message: '2' } }), { kind: 'allow' })
+  const third = await s.callPreExecute({ name: 'send_message', agent: main, arguments: { agent: 'w1', message: '3' } })
+  assert.equal(third.kind, 'deny')
+  assert.match(third.reason, /已续接达上限（2 次）/)
+
+  // A different worker has its own independent counter.
+  assert.deepEqual(await s.callPreExecute({ name: 'send_message', agent: main, arguments: { agent: 'w2', message: '1' } }), { kind: 'allow' })
+
+  // Workers and non-chief presets are never capped.
+  for (let i = 0; i < 4; i++) {
+    assert.deepEqual(await s.callPreExecute({ name: 'send_message', agent: worker, arguments: { agent: 'lead', message: String(i) } }), { kind: 'allow' })
+    assert.deepEqual(await s.callPreExecute({ name: 'send_message', agent: standard, arguments: { agent: 'w1', message: String(i) } }), { kind: 'allow' })
+  }
 }
 
 testBasicNarrowing()
@@ -370,4 +439,8 @@ await testChiefWriteEditDeniedProjectFiles()
 await testWriteEditAllowedForChiefWorker()
 await testWriteEditAllowedOutsideChief()
 await testWriteEditUsesLiveWorkingDirectory()
-console.log('CHIEF-GUARD-TEST-OK 15 scenarios')
+await testChiefBashReadOnlyAndVerifyAllowed()
+await testChiefBashMutationsAndBypassDenied()
+await testBashUnrestrictedForWorkerAndOtherPresets()
+await testChiefSendMessageCapPerWorker()
+console.log('CHIEF-GUARD-TEST-OK 19 scenarios')

@@ -14,6 +14,7 @@ export const name = 'chief-guard'
 export const inject = ['tools']
 
 const DEFAULT_PRESET_ID = 'chief'
+const DEFAULT_MAX_SEND_PER_WORKER = 2
 
 // The coordinator's only direct-write allowances. Resolved against the live
 // cwd and compared as whole absolute paths, never as a prefix.
@@ -24,12 +25,107 @@ const WRITE_EXCEPTIONS = [
 ]
 const DOT_DOT_SEGMENT = /(?:^|[\\/])\.\.(?:[\\/]|$)/
 const WRITE_DENY_REASON = '总管只可直接写 .dsh/chief/.gitignore、.dsh/chief/notes.md、.dsh/chief/next.md；项目文件一律派 worker 修改。'
+const BASH_DENY_REASON = '总管 bash 仅限只读核对与确定性本地门禁（如 git status/diff/log、ls、npm run check/test、pytest、selftest.py、node --check）；写操作、git 提交/推送、联网、安装或长耗时命令一律派 worker 执行。'
+
+// Shell metacharacters that could smuggle writes, subshells, or backgrounding.
+const BASH_FORBIDDEN_SYNTAX = /[><`(\n\r]|\$\(|(?:^|[^&])&(?:[^&]|$)/
+
+const READ_ONLY_CMDS = new Set([
+  'ls', 'pwd', 'wc', 'head', 'tail', 'stat', 'file', 'which', 'echo',
+  'cat', 'rg', 'grep', 'sort', 'uniq', 'diff',
+])
+const GIT_READ_ONLY_SUBS = new Set([
+  'status', 'diff', 'log', 'show', 'rev-parse', 'rev-list',
+  'merge-base', 'ls-files', 'describe', 'shortlog',
+])
+
+function tokenizeSegment(segment) {
+  const tokens = []
+  const re = /'[^']*'|"[^"]*"|\S+/g
+  let m
+  while ((m = re.exec(segment)) !== null) {
+    let tok = m[0]
+    if ((tok.startsWith("'") && tok.endsWith("'")) || (tok.startsWith('"') && tok.endsWith('"'))) {
+      tok = tok.slice(1, -1)
+    }
+    tokens.push(tok)
+  }
+  return tokens
+}
+
+function isAllowedGitSegment(tokens) {
+  // Skip global git flags such as `-C <dir>`, `--no-pager`, `-c k=v` (deny `-c` to stay strict).
+  let i = 1
+  while (i < tokens.length) {
+    const t = tokens[i]
+    if (t === '-C' && i + 1 < tokens.length) { i += 2; continue }
+    if (t === '--no-pager') { i += 1; continue }
+    break
+  }
+  const sub = tokens[i]
+  if (!sub) return false
+  if (GIT_READ_ONLY_SUBS.has(sub)) return true
+  if (sub === 'branch') {
+    const rest = tokens.slice(i + 1)
+    return rest.every((arg) => arg.startsWith('-') && !/^-[dDmMcC]/.test(arg) && !/^--(delete|move|copy|force)/.test(arg))
+  }
+  if (sub === 'tag') {
+    const rest = tokens.slice(i + 1)
+    if (rest.length === 0) return true
+    return rest.some((arg) => arg === '-l' || arg === '--list') && !rest.some((arg) => /^-[dafs]/.test(arg) || /^--(delete|annotate|force|sign)/.test(arg))
+  }
+  return false
+}
+
+function isAllowedBashSegment(segment) {
+  const tokens = tokenizeSegment(segment.trim())
+  if (tokens.length === 0) return false
+  const cmd = tokens[0]
+
+  if (READ_ONLY_CMDS.has(cmd)) return true
+  if (cmd === 'git') return isAllowedGitSegment(tokens)
+  if (cmd === 'pytest') return true
+
+  if (cmd === 'npm') {
+    let i = 1
+    if (tokens[i] === '--prefix' && i + 1 < tokens.length) i += 2
+    const sub = tokens[i]
+    if (sub === 'test') return true
+    if (sub === 'run' && (tokens[i + 1] === 'check' || tokens[i + 1] === 'test')) return true
+    return false
+  }
+
+  if (cmd === 'node') {
+    if (tokens[1] === '--check' || tokens[1] === '--test') return tokens.length >= 3
+    if (tokens.length === 2 && /(?:^|[\\/])(?:check|guard\.test)\.mjs$/.test(tokens[1])) return true
+    return false
+  }
+
+  if (cmd === 'python3') {
+    // Only allow running selftest.py (no arbitrary `-c` scripts or mutations).
+    if (tokens.length >= 2 && /(?:^|[\\/])selftest\.py$/.test(tokens[1])) return true
+    return false
+  }
+
+  return false
+}
+
+function coordinatorBashDenied(exec) {
+  const cmd = exec?.arguments?.command
+  if (typeof cmd !== 'string' || cmd.trim() === '') return true
+  if (BASH_FORBIDDEN_SYNTAX.test(cmd)) return true
+
+  // Split on `&&`, `;`, `||`, or `|` — every segment must be individually allowed.
+  const segments = cmd.split(/&&|\|\||[;|]/).map((s) => s.trim())
+  if (segments.length === 0 || segments.some((s) => s === '')) return true
+  return !segments.every((seg) => isAllowedBashSegment(seg))
+}
 
 // Deliberately a whitelist. A tool that a future DSH or plugin adds is removed
 // from the coordinator by default and stays available to workers.
 const DEFAULT_KEEP = [
-  // read-only verification
-  'read', 'grep', 'glob',
+  // read-only verification & guarded read-only/check bash
+  'read', 'grep', 'glob', 'bash',
   // delegation and its follow-up
   // `wait_agent` is deliberately NOT kept: it blocks the coordinator's next
   // inbox input, so a chief that dispatches work could not handle the user's
@@ -70,6 +166,10 @@ export function apply(ctx, config) {
     ? config.presetId.trim()
     : DEFAULT_PRESET_ID
 
+  const maxSendPerWorker = typeof config?.maxSendPerWorker === 'number' && Number.isInteger(config.maxSendPerWorker) && config.maxSendPerWorker >= 0
+    ? config.maxSendPerWorker
+    : DEFAULT_MAX_SEND_PER_WORKER
+
   // Copy the defaults per plugin instance; config may append names.
   const keep = new Set(DEFAULT_KEEP)
   if (Array.isArray(config?.keep)) {
@@ -85,6 +185,8 @@ export function apply(ctx, config) {
 
   /** agent -> { remove, deny } for coordinators that currently have a restriction. */
   const active = new WeakMap()
+  /** agent -> Map<workerKey, number> for per-worker send_message reuse cap. */
+  const sendCounts = new WeakMap()
   /** session id -> agent for the same coordinators (for radio events that only carry an id). */
   const tracked = new Map()
 
@@ -97,6 +199,7 @@ export function apply(ctx, config) {
     if (!agent) return
     const id = idOf(agent)
     if (id !== undefined) tracked.delete(id)
+    sendCounts.delete(agent)
     const entry = active.get(agent)
     if (!entry) return
     active.delete(agent)
@@ -164,6 +267,23 @@ export function apply(ctx, config) {
 
     const target = resolve(cwd, file)
     return !WRITE_EXCEPTIONS.some((exception) => resolve(cwd, exception) === target)
+  }
+
+  const coordinatorSendDenied = (agent, exec) => {
+    const raw = exec?.arguments?.agent ?? exec?.arguments?.name ?? exec?.arguments?.agentId
+    if (typeof raw !== 'string' || raw.trim() === '') return null
+    const key = raw.trim()
+    let map = sendCounts.get(agent)
+    if (!map) {
+      map = new Map()
+      sendCounts.set(agent, map)
+    }
+    const used = map.get(key) ?? 0
+    if (used >= maxSendPerWorker) {
+      return `该 worker（${key}）已续接达上限（${maxSendPerWorker} 次），上下文可能已膨胀；请新开 fresh subagent 并附关键文件路径与已确认结论。`
+    }
+    map.set(key, used + 1)
+    return null
   }
 
   const install = (agent, deny) => {
@@ -278,22 +398,30 @@ export function apply(ctx, config) {
     return next()
   }, { prepend: true })
 
-  // `cua_run_code` is registered on a private child scope of dsh-cua, so
-  // `tools.restrict()` cannot remove it from the coordinator's tool schema.
-  // Deny the call before dispatch instead. The listener sits on the plugin
-  // context and therefore sees every agent's calls: the agent check below is
-  // what keeps workers and other presets untouched. `next()` preserves the
-  // waterfall for everything else.
+  // Pre-execute coordinator guards:
+  // 1. `cua_run_code`: denied for coordinator (private child scope cannot be removed via restrict).
+  // 2. `write` / `edit`: restricted to `.dsh/chief/{.gitignore,notes.md,next.md}`.
+  // 3. `bash`: restricted to read-only inspection & deterministic local checks.
+  // 4. `send_message`: capped per worker (`maxSendPerWorker`) to prevent context bloat.
   const offPreExecute = ctx.on('tools/pre-execute', (exec, next) => {
     const agent = exec?.agent
-    if (exec?.name === 'cua_run_code' && agent && !isChildAgent(agent) && belongsToChief(agent)) {
+    if (!agent || isChildAgent(agent) || !belongsToChief(agent)) return next()
+
+    if (exec?.name === 'cua_run_code') {
       return {
         kind: 'deny',
         reason: '总管禁用 cua_run_code：不能用它 sleep/定时器等待、轮询 worker 或跑 shell；派单后结束回合，worker 完成会开新回合。',
       }
     }
-    if ((exec?.name === 'write' || exec?.name === 'edit') && agent && !isChildAgent(agent) && belongsToChief(agent)) {
+    if (exec?.name === 'write' || exec?.name === 'edit') {
       if (coordinatorWriteDenied(exec)) return { kind: 'deny', reason: WRITE_DENY_REASON }
+    }
+    if (exec?.name === 'bash') {
+      if (coordinatorBashDenied(exec)) return { kind: 'deny', reason: BASH_DENY_REASON }
+    }
+    if (exec?.name === 'send_message') {
+      const reason = coordinatorSendDenied(agent, exec)
+      if (reason) return { kind: 'deny', reason }
     }
     return next()
   }, { prepend: true })
@@ -309,8 +437,6 @@ export function apply(ctx, config) {
 
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
-      // Cordis also disposes ctx.on listeners with the context; disposing here
-      // keeps an explicit handle so a preset reload cannot leave a stale deny.
       if (typeof offPreExecute === 'function') offPreExecute()
       for (const agent of [...tracked.values()]) lift(agent)
     })
