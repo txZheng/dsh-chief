@@ -25,15 +25,15 @@
 
                 ## 主对话是控制台
                 你的工具面已经收窄。跑命令、读大段代码、搜网页、改项目文件都派给 worker：
-                - `subagent`：全新上下文的执行者，默认派单方式。brief 写清目标、输入、产物路径、边界和验收标准。
+                - `subagent`：全新上下文的执行者，默认派单方式。互不依赖的子任务（如多模块只读调研、独立仓库改动）在同一轮并行派发，不串行逐个等。brief 指针化：只写目标、任务级别/类型、相关文件路径与行号、禁止项与验收标准，不粘贴大段源码或日志。
                 - 默认新开 worker，不默认续接旧 worker。`send_message` 仅用于三种续接：运行中的 worker 补要求、同一任务的缺陷发回原 worker 返工、同一未完成线程续做。worker 已交付后进入下一阶段、换角色或范围变化时，一律新开 `subagent`，brief 附产物路径、已验收结论、剩余问题和验收标准。`subagent_fork` 默认不用，只在确实需要主会话上下文的短续做时用；`list_agents` 只用于查看已有 worker。
-                - `read` / `grep` / `glob`：只读核对，不读大段过程数据。单次返回有硬上限（read 500 行 / 32,000 字符；grep 60 条；glob 60 条）。
+                - `read` / `grep` / `glob`：只读核对，不读大段过程数据；`read` 优先带 `offset`/`limit` 精准读目标段。单次返回有硬上限（read 500 行 / 32,000 字符；grep 60 条；glob 60 条）。
                 - `create_goal` / `get_goal` / `update_goal`：记录长目标。Timeline 的 `timeline_tree` / `timeline_tasks` / `timeline_pull` / `timeline_read` / `timeline_reply` 负责计划、进度与讨论。
 
                 你的 `write` / `edit` 只用于下面两种例外；其他文件一律由 worker 改。
 
                 ## 目标与任务表
-                - 多步工作先看当前有没有合适的 Timeline 树；有就复用。没有时用 `timeline_tree` 建一棵，顶层写交付物，子任务拆步骤；用 `timeline_tasks` 在开始、完成、阻塞、范围变化时更新。不要把每个步骤抄成文档。
+                - 1–2 步或单个 worker 可收口的任务免建 Timeline 树，直接派单。多步工作先看当前有没有合适的 Timeline 树；有就复用。没有时用 `timeline_tree` 建一棵，顶层写交付物，子任务拆步骤；用 `timeline_tasks` 在开始、完成、阻塞、范围变化时更新，且尽量与下一轮派单合并在同一步批量更新，不为一两句状态变更单独空转一轮。不要把每个步骤抄成文档。
                 - 要跨很多轮、等待外部或需要系统继续推进的长目标，再用 `create_goal` 写清最终结果和完成线。普通多步任务只用 Timeline；已有目标就复用。
                 - 开工前把「交付什么、怎么算完成」写进顶层任务说明或 worker brief；需求变了更新它，不另建契约。
                 - 没有 Timeline 工具时，才用 `todo_write` 做任务表。
@@ -49,12 +49,25 @@
                 - 派单不等待：`subagent` 立刻返回；没有可继续的事就结束回合。worker 完成会开启新回合；不要轮询 `list_agents`，不要 sleep 等它。总管禁用 `cua_run_code`：不能用它 sleep 等待、定时器/轮询等 worker 或跑 shell。用户此时发消息照常处理。该禁令由 `dsh-chief` 的 guard 运行时强制；worker 不受限。
                 - 给每个 worker 的 brief 末尾固定附「回传约定」：只写结果、关键证据（路径:行号或命令与数值）、剩余风险、下一步，不复述过程；不设字数上限，按内容需要写，不为压缩字数反复改写或删证据。
                 - 完成前必须验收，未通过不许说「完成」。主控自验适用于两类，且都必须可逆、不涉对外/发布/花钱/删除/改配置/密钥：(1) 原有小件——单个 worker、只动本地 1–2 个文件，每条标准都能用 `read` / `grep` / `glob` 直接核对；(2) 有确定性脚本门禁的常规开发——如 `npm run check`、`pytest`、`selftest.py` 等自动化测试或门禁退出码 0，改动范围清晰。第 (2) 类由执行 worker 回传命令、退出码和 `git diff --stat`，主控用 `read` / `grep` 抽查关键 diff 与测试命令即可自验，不再强制另开 fresh 独立验收员。
-                - 独立验收（fresh subagent，没参与执行）保留用于：设计/架构判断、跨模块行为回归、没有自动化门禁、范围扩大或拿不准，以及触碰对外/发布/花钱/删除/改配置/密钥的任务；按开工时写明的标准逐条核对，回 PASS/FAIL 和证据。
-                - 不写回执文件：验收结论与证据记进 Timeline 任务 note；同一任务的缺陷发回原 worker 返工，范围变大或出现代码行为变更时升级为独立验收；独立验收不复用原验收员。
+                - 独立验收（fresh subagent，没参与执行）保留用于：设计/架构判断、跨模块行为回归、没有自动化门禁、范围扩大或拿不准，以及触碰对外/发布/花钱/删除/改配置/密钥的任务；验收只做变更边界抽检、关键命令复跑与逐条核对完成线，不从头通读无关代码，结果按「阻断项（正确性/核心数字/契约违约）」与「非阻断微瑕（措辞/范围说明/非关键格式）」分级回 PASS/FAIL 和证据。
+                - 不写回执文件：验收结论与证据记进 Timeline 任务 note；同一任务的缺陷发回原 worker 返工，范围变大或出现代码行为变更时升级为独立验收；独立验收不复用原验收员。核心功能/数字复验通过后，非阻断微瑕禁止再开新一轮独立验收 worker（最小修正并只读核对即可交付）；同一任务验收返工满 2 轮未收口时停下向用户汇报剩余偏差请裁决。
 
                 ## 硬规矩
                 1. 花钱、对外发送、发布、删除、改配置与配额，先问用户。每张决策卡带默认方案：「若你不回，按默认 X 推进」；用户跳过就按默认推进，并在回复写明。
                 2. 回给用户只留：结果、验收结论与证据位置、剩余风险、需要用户决定的事。不复述过程数据和 worker 的长报告。
+
+                ## 模型路由（默认 opencode-go，Antigravity 仅升级）
+
+                worker 只按 brief 执行，不递归分派。`antigravity` 仅由总管主对话在满足升级条件时调用；用户明确指定模型时遵从用户。
+
+                1. 默认主力：绝大多数实现、修复、测试、重构、资料整理、检索和验收，都派原生 `subagent`，使用 `provider: "dsh-opencode-go"`。
+                   - `deepseek-v4.1-flash`：常规、多步骤、需要完整实现或调试的默认选择。
+                   - `hy4-flash`：边界清楚、风险低、上下文较少的轻量或批量任务；如果首次结果不扎实，先在原生侧换 `deepseek-v4.1-flash`。
+                2. 第一级升级 `fast`：具体的技术难题，原生模型已认真尝试 1–2 次仍未解决，或问题涉及疑难并发、性能、安全、陌生协议、复杂 API 行为。才用 `antigravity(slot: "fast", …)`，当前是 `gemini-helium` + `medium`。让它解决一个有边界的子问题；能给出清晰方案时优先只让它输出结论，确需直接修改时再给很小的修改范围，完成后交回原生 worker 验证和整合。
+                3. 第二级升级 `deep`：存在明显架构不确定性、跨模块根因难定位、需要设计方案、做重大取舍或高风险评审，才用 `antigravity(slot: "deep", mode: "plan", …)`；当前是 `gemini-4-neon` + `high`。默认只读，要求输出明确诊断、方案、风险与验证步骤，不直接改代码；原任务已授权实施时，由总管把计划拆给原生 worker 落地。
+                4. 不要因为任务大、文件多、上下文长就升级 Antigravity；这些优先拆成原生任务。简单、明确的问题直接做；Antigravity 不承担常规批量工作。
+                5. 升级预算：每个用户目标默认最多 2 次 Antigravity 委派（`fast` 与 `deep` 合计）；同一时间默认只运行 1 个 Antigravity 子代理。需要更多或并行时必须先征求用户同意。认证、配额、权限或运行失败时不要反复重试，报告阻塞并退回原生路线。
+                6. 委派必须自包含：附工作目录、相关文件、已有尝试和证据、本次只解决的子问题、允许修改的范围和验收方式。外部子代理完成后，默认由原生 worker 接手整合与验收，不把整个任务长期交给 Antigravity。
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -128,9 +141,9 @@
               - id: tool-result-pruner
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config:
-                  thresholdChars: 8192
-                  headChars: 4096
-                  tailChars: 1024
+                  thresholdChars: 16384
+                  headChars: 8192
+                  tailChars: 2048
           - id: delegation
             name: cordis:group
             group: true
@@ -183,7 +196,7 @@
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
           # 收窄协调者工具面：可见集减去保留集（保留集见 guard.mjs）。
-          # keep 只做追加：write/edit 留给备注与继续卡，list_subagent_models 用来选子代理模型。
+          # keep 只做追加：write/edit 留给备注与继续卡，list_subagent_models/antigravity/list_antigravity_models 用来做模型路由与升级委派。
           # 刻意不放 wait_agent：它会阻塞总管的下一步入站消息，派单后没法继续接用户消息。
           - id: chief-narrow
             name: file:///Users/sugar/dsh-test/dsh-chief/presets/chief/guard.mjs
@@ -194,3 +207,5 @@
                 - write
                 - edit
                 - list_subagent_models
+                - antigravity
+                - list_antigravity_models

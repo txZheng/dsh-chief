@@ -24,10 +24,10 @@ The coordinator does not ask you to maintain task documents: the current goal an
 ## Default work loop
 
 1. Answer a one-turn question directly; do not create a goal or tree for it.
-2. For multi-step work, reuse a suitable Timeline tree if one exists. Otherwise create one with `timeline_tree`: top-level tasks are deliverables, subtasks are steps. Use `timeline_tasks` when work starts, finishes, blocks or changes scope; do not rewrite it every turn.
+2. Skip creating a Timeline tree for 1–2 step or single-worker tasks; dispatch directly. For multi-step work, reuse a suitable Timeline tree if one exists. Otherwise create one with `timeline_tree`: top-level tasks are deliverables, subtasks are steps. Use `timeline_tasks` when work starts, finishes, blocks or changes scope, batching updates in the same turn as the next dispatch instead of spending a standalone turn on status bookkeeping.
 3. For a long-running objective (many turns, external waits, automatic continuation), use `create_goal` to state the final result and completion line. Ordinary multi-step work uses Timeline only. Do not duplicate the steps across both. Fall back to `todo_write` only when Timeline tools are unavailable.
-4. Before starting, put "what to deliver, what counts as done" in the top-level task description or the worker brief. Dispatch a `subagent` with goal, inputs, artifact path, boundaries and acceptance criteria.
-5. Verify before saying done. **Lead self-check** covers two cases, both reversible and with no external send/publish/spend/delete/config/keys: (1) the original small item — one worker, 1–2 local files, every criterion directly checkable by `read` / `grep` / `glob`; (2) conventional development with a deterministic script gate — e.g. `npm run check`, `pytest`, `selftest.py` — where the automated test or gate exits 0 and the change scope is clear. For (2) the executing worker reports the command, exit code and `git diff --stat`; the lead reads or greps the key diff and test command and self-checks, with no fresh verifier required. **Independent verification** (a fresh subagent that did not execute the work, returning PASS/FAIL with evidence against the criteria set at kickoff) is reserved for design/architecture judgment, cross-module behavior regression, no automated gate, expanded or uncertain scope, and tasks touching external send/publish/spend/delete/config/keys. Send failed work back under the reuse boundary below; if scope grows or code behavior changes, upgrade verification.
+4. Before starting, put "what to deliver, what counts as done" in the top-level task description or the worker brief. Dispatch independent subtasks in parallel within the same turn; keep briefs pointer-based (goal, task weight/type, relevant file paths and line numbers, boundaries and acceptance criteria — do not paste large code or log dumps).
+5. Verify before saying done. **Lead self-check** covers two cases, both reversible and with no external send/publish/spend/delete/config/keys: (1) the original small item — one worker, 1–2 local files, every criterion directly checkable by `read` / `grep` / `glob`; (2) conventional development with a deterministic script gate — e.g. `npm run check`, `pytest`, `selftest.py` — where the automated test or gate exits 0 and the change scope is clear. For (2) the executing worker reports the command, exit code and `git diff --stat`; the lead reads or greps the key diff and test command and self-checks, with no fresh verifier required. **Independent verification** (a fresh subagent that did not execute the work, scoping to change-boundary checks, key command reruns and acceptance criteria — returning PASS/FAIL graded into blockers vs non-blocking nits) is reserved for design/architecture judgment, cross-module behavior regression, no automated gate, expanded or uncertain scope, and tasks touching external send/publish/spend/delete/config/keys. Once core functionality/numbers pass, non-blocking nits do not spawn another independent verifier; send failed work back under the reuse boundary below, stop and ask the user if 2 rework rounds still do not converge, and upgrade verification if scope grows or code behavior changes.
 6. Record the verdict and evidence in the Timeline task note, then reply with: result, verification verdict and evidence location, remaining risks, decisions awaiting the user.
 
 ## Fresh workers by default
@@ -43,12 +43,18 @@ Do not create missions, contracts, ledgers, acceptance receipts, evidence direct
 
 Before the first write under `.dsh/chief/**`, create `.dsh/chief/.gitignore` containing `*`. For git tasks, the worker brief requires explicit-path `git add` only and forbids `git add .`, `git add -A` and `git add -f .dsh/chief`; confirm no `.dsh/` entry is staged before committing.
 
+## Model routing (opencode-go by default, Antigravity on escalation)
+
+- **Default workhorse**: Dispatch native `subagent` (`provider: "dsh-opencode-go"`) for routine implementation, fixes, tests, refactoring, search and verification — `deepseek-v4.1-flash` by default for multi-step work, `hy4-flash` for low-risk lightweight or batch tasks.
+- **Two-tier escalation (coordinator only)**: Escalate to `antigravity(slot: "fast")` after 1–2 failed native attempts or tricky concurrency/perf/security/API bugs; escalate to read-only `antigravity(slot: "deep", mode: "plan")` for architectural uncertainty, cross-module root-cause analysis or high-risk design reviews.
+- **Budget and handback**: Default cap of 2 Antigravity delegations per user goal and concurrency 1; hand results back to native workers for integration and verification.
+
 ## Tools kept for the coordinator
 
-The whitelist in `presets/chief/guard.mjs` narrows each agent's own scope:
+The whitelist in `presets/chief/guard.mjs` (extended via `keep` in `cordis.patch.yml`) narrows each agent's own scope:
 
 - Read-only checks: `read` `grep` `glob`
-- Delegation: `subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `interrupt_agent` `workflow`
+- Delegation and model selection: `subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `interrupt_agent` `workflow`, plus `antigravity` `list_antigravity_models` in `cordis.patch.yml`
 - Background recovery: `job_list` `job_output` `job_kill`
 - Progress: `timeline_tree` `timeline_tasks` `timeline_pull` `timeline_read` `timeline_reply`, `create_goal` `get_goal` `update_goal`, and `todo_write` as fallback
 - Interaction: `ask_user_question` `present` `skill` `exit_plan_mode`
@@ -67,6 +73,7 @@ The `cordis.patch.yml` settings apply to the coordinator and workers in the same
 | `read` | `readLimit` / `readMaxBytes` | 500 lines / 32,000 chars |
 | `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 matches / 1,000 chars each |
 | `glob` | `globMaxResults` | 60 paths |
+| `tool-result-pruner` | `thresholdChars` / `head` / `tail` | 16,384 / 8,192 / 2,048 chars |
 
 Every worker brief ends with the report convention: only the result, key evidence (path:line or command and value), remaining risks and next step; no process narration. There is no reply length cap: include what the evidence requires, and do not rewrite repeatedly or drop evidence to fit a length. Use `offset` for more reads; the worker handles its own long output.
 

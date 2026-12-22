@@ -24,10 +24,10 @@
 ## 默认工作流
 
 1. 一问一答的短问题直接答，不建目标或任务树。
-2. 多步工作先看当前有没有合适的 Timeline 树，有就复用。没有时用 `timeline_tree` 建一棵：顶层是交付物，子任务是步骤；用 `timeline_tasks` 在开始、完成、阻塞、范围变化时更新，不逐轮抄写。
+2. 1–2 步或单个 worker 可收口的任务免建 Timeline 树，直接派单。多步工作先看当前有没有合适的 Timeline 树，有就复用。没有时用 `timeline_tree` 建一棵：顶层是交付物，子任务是步骤；用 `timeline_tasks` 在开始、完成、阻塞、范围变化时更新，尽量与派单合并在同一步批量更新，不逐轮抄写或单独空转。
 3. 长目标（跨很多轮、等外部、需要系统继续推进）用 `create_goal` 写最终结果和完成线；普通多步任务只用 Timeline。两者不重复记同一份步骤。没有 Timeline 工具时才用 `todo_write` 回退。
-4. 开工前把「交付什么、怎么算完成」写进顶层任务说明或 worker brief。派 `subagent` 执行，brief 写清目标、输入、产物路径、边界、验收标准。
-5. 完成前验收：**主控自验**适用于两类，都必须可逆、不涉对外/发布/花钱/删除/改配置/密钥：(1) 原有小件——单个 worker、只动本地 1–2 个文件，每条标准都能用 `read` / `grep` / `glob` 直接核对；(2) 有确定性脚本门禁的常规开发——如 `npm run check`、`pytest`、`selftest.py` 等自动化测试/门禁退出码 0，改动范围清晰；执行 worker 回传命令、退出码和 `git diff --stat`，主控用 `read` / `grep` 抽查关键 diff 与测试命令即可自验，不再强制另开 fresh 独立验收员。**独立验收**保留用于设计/架构判断、跨模块行为回归、没有自动化门禁、范围扩大或拿不准，以及触碰对外/发布/花钱/删除/改配置/密钥的任务：派没参与执行的 fresh subagent，按开工时写明的标准逐条核对，回 PASS/FAIL 与证据。未通过按下面的复用边界返工；范围变大或出现代码行为变更时升级独立验收。
+4. 开工前把「交付什么、怎么算完成」写进顶层任务说明或 worker brief。派 `subagent` 执行，互不依赖的子任务同一轮并行派发；brief 指针化（写清目标、任务级别/类型、相关文件路径与行号、禁止项与验收标准，不粘贴大段源码或日志）。
+5. 完成前验收：**主控自验**适用于两类，都必须可逆、不涉对外/发布/花钱/删除/改配置/密钥：(1) 原有小件——单个 worker、只动本地 1–2 个文件，每条标准都能用 `read` / `grep` / `glob` 直接核对；(2) 有确定性脚本门禁的常规开发——如 `npm run check`、`pytest`、`selftest.py` 等自动化测试/门禁退出码 0，改动范围清晰；执行 worker 回传命令、退出码和 `git diff --stat`，主控用 `read` / `grep` 抽查关键 diff 与测试命令即可自验，不再强制另开 fresh 独立验收员。**独立验收**保留用于设计/架构判断、跨模块行为回归、没有自动化门禁、范围扩大或拿不准，以及触碰对外/发布/花钱/删除/改配置/密钥的任务：派没参与执行的 fresh subagent，只做变更边界抽检、关键命令复跑与逐条核对完成线，结果按「阻断项」与「非阻断微瑕」分级回 PASS/FAIL 与证据。核心功能/数字复验通过后，非阻断微瑕不再重开独立验收；未通过按下面的复用边界返工，同一任务验收返工满 2 轮未收口停下请用户裁决；范围变大或出现代码行为变更时升级独立验收。
 6. 验收结论与证据记进 Timeline 任务 note，再回给用户：结果、验收结论与证据位置、剩余风险、需要用户决定的事。
 
 ## 默认新开 worker
@@ -43,12 +43,18 @@
 
 第一次写 `.dsh/chief/**` 前先写 `.dsh/chief/.gitignore`（一行 `*`）。涉 git 的 worker brief 要求按明确路径 `git add`，禁止 `git add .`、`git add -A`、`git add -f .dsh/chief`，提交前确认暂存清单没有 `.dsh/`。
 
+## 模型路由（默认 opencode-go，Antigravity 仅升级）
+
+- **默认主力**：绝大多数实现、修复、测试、重构、检索和验收派原生 `subagent`（`provider: "dsh-opencode-go"`）：常规多步任务默认 `deepseek-v4.1-flash`，低风险轻量/批量任务用 `hy4-flash`。
+- **两级升级（仅总管主对话触发）**：原生尝试 1–2 次未解或疑难并发/性能/安全/复杂 API 问题，升级 `antigravity(slot: "fast")`；存在架构不确定性、跨模块根因定位或高风险评审，升级只读 `antigravity(slot: "deep", mode: "plan")`。
+- **预算与回交**：每个用户目标默认最多 2 次 Antigravity 委派、并发上限 1；完成后交回原生 worker 整合与验收。
+
 ## 主对话保留的工具
 
-白名单在 `presets/chief/guard.mjs`，按 agent 自己的 scope 收窄：
+白名单在 `presets/chief/guard.mjs`（并可在 `cordis.patch.yml` 的 `keep` 追加），按 agent 自己的 scope 收窄：
 
 - 只读核对：`read` `grep` `glob`
-- 派单：`subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `interrupt_agent` `workflow`
+- 派单与模型选择：`subagent` `subagent_fork` `send_message` `list_agents` `list_subagent_models` `interrupt_agent` `workflow`；`cordis.patch.yml` 追加 `antigravity` `list_antigravity_models`
 - 后台恢复：`job_list` `job_output` `job_kill`
 - 进度：`timeline_tree` `timeline_tasks` `timeline_pull` `timeline_read` `timeline_reply`、`create_goal` `get_goal` `update_goal`、`todo_write`（回退）
 - 交互：`ask_user_question` `present` `skill` `exit_plan_mode`
@@ -67,6 +73,7 @@ worker 是同一 preset 下的兄弟 scope，保留完整工具面，包括 `cua
 | `read` | `readLimit` / `readMaxBytes` | 500 行 / 32,000 字符 |
 | `grep` | `grepMaxMatches` / `grepMaxLineBytes` | 60 条 / 每条 1,000 字符 |
 | `glob` | `globMaxResults` | 60 条 |
+| `tool-result-pruner` | `thresholdChars` / `head` / `tail` | 16,384 / 8,192 / 2,048 字符 |
 
 每个 worker brief 末尾附「回传约定」：只写结果、关键证据（路径:行号或命令与数值）、剩余风险、下一步；不复述过程。不设回传字数上限，按证据需要写清楚，不要为压缩字数反复改写或删证据。要读更多用 `offset` 续读，长输出交给 worker 自己处理。
 
