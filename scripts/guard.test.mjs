@@ -338,6 +338,11 @@ async function testChiefBashReadOnlyAndVerifyAllowed() {
     'pytest -q',
     'node --check presets/chief/guard.mjs',
     'node scripts/check.mjs && node scripts/guard.test.mjs',
+    'ls -la /tmp/missing 2>/dev/null || true',
+    'git -C /repo status --short 2>&1 | head -n 20',
+    '/Users/sugar/anaconda3/envs/pytorch/bin/python -B -m pytest -q tests/',
+    'grep -n "P1b\\|HiDPI" /tmp/test.log | head -n 20',
+    'grep -E "def (connect|init_schema)" src/store.py',
   ]
   for (const command of allowed) {
     assert.deepEqual(
@@ -365,7 +370,10 @@ async function testChiefBashMutationsAndBypassDenied() {
     'echo hi > out.txt',
     'git status && rm -f a.txt',
     'echo $(whoami)',
+    'echo "$(whoami)"',
     'echo `id`',
+    'echo "`id`"',
+    'echo hi 2> err.txt',
     'sleep 5',
     'curl https://example.com',
     'python3 -c "print(1)"',
@@ -424,6 +432,29 @@ async function testChiefSendMessageCapPerWorker() {
   }
 }
 
+async function testChiefAntigravityPlanModeDenied() {
+  const s = setup()
+  apply(s.ctx, { presetId: 'chief' })
+  const main = s.makeAgent({ id: 'main', owner: 'chief' })
+  const worker = s.makeAgent({ id: 'worker', owner: 'chief', child: true })
+  const standard = s.makeAgent({ id: 'std', owner: 'standard' })
+  s.emit('agent/created', { agent: main })
+  s.emit('agent/created', { agent: worker })
+  s.emit('agent/created', { agent: standard })
+
+  const denied = await s.callPreExecute({ name: 'antigravity', agent: main, arguments: { slot: 'fast', mode: 'plan', prompt: 'x' } })
+  assert.equal(denied.kind, 'deny')
+  assert.match(denied.reason, /禁止向 antigravity 传 mode: "plan"/)
+
+  // Omitted mode or mode: 'auto' is allowed.
+  assert.deepEqual(await s.callPreExecute({ name: 'antigravity', agent: main, arguments: { slot: 'fast', prompt: 'x' } }), { kind: 'allow' })
+  assert.deepEqual(await s.callPreExecute({ name: 'antigravity', agent: main, arguments: { slot: 'deep', mode: 'auto', prompt: 'x' } }), { kind: 'allow' })
+
+  // Other presets / workers are unaffected.
+  assert.deepEqual(await s.callPreExecute({ name: 'antigravity', agent: worker, arguments: { slot: 'fast', mode: 'plan', prompt: 'x' } }), { kind: 'allow' })
+  assert.deepEqual(await s.callPreExecute({ name: 'antigravity', agent: standard, arguments: { slot: 'fast', mode: 'plan', prompt: 'x' } }), { kind: 'allow' })
+}
+
 testBasicNarrowing()
 testNewToolAndPresetSwitch()
 testInitialFallbackAndDispose()
@@ -443,4 +474,5 @@ await testChiefBashReadOnlyAndVerifyAllowed()
 await testChiefBashMutationsAndBypassDenied()
 await testBashUnrestrictedForWorkerAndOtherPresets()
 await testChiefSendMessageCapPerWorker()
-console.log('CHIEF-GUARD-TEST-OK 19 scenarios')
+await testChiefAntigravityPlanModeDenied()
+console.log('CHIEF-GUARD-TEST-OK 20 scenarios')

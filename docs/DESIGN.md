@@ -26,8 +26,9 @@ v1.0 通过两项 `guard.mjs` 机制升级 + 人格减负彻底解决：
 1. **工具面收窄**：白名单保留只读核对、`bash`、委派、后台回收、按需 Timeline/goal、交互与受限 `write`/`edit`；刻意不保留 `wait_agent`。
 2. **`cua_run_code` 派发前拒绝**：在 `tools/pre-execute` 拒绝总管调用（不移除请求头，仅运行期拦截）。
 3. **`write` / `edit` 路径白名单**：在 `tools/pre-execute` 仅放行当前 cwd 下的 `.dsh/chief/.gitignore`、`.dsh/chief/notes.md`、`.dsh/chief/next.md`。
-4. **`bash` 只读/验真命令白名单**：在 `tools/pre-execute` 逐段校验命令与禁止重定向/子 shell 语法。
+4. **`bash` 只读/验真命令白名单**：在 `tools/pre-execute` 引号感知逐段校验命令（放行无害 `2>/dev/null`、`2>&1` 与带路径 `python -m pytest`，禁止文件重定向与子 shell 语法）。
 5. **`send_message` 复用硬上限**：在 `tools/pre-execute` 按 `(coordinator, workerName)` 计数，默认上限 2 次。
+6. **`antigravity` 禁用 `mode: "plan"`**：在 `tools/pre-execute` 拦截 `mode: "plan"`，要求省略 `mode` 或使用 `mode: "auto"`。
 
 ## 上下文与模型路由
 

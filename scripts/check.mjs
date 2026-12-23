@@ -41,6 +41,7 @@ check(!/^\s+'wait_agent',\s*$/m.test(guardText), 'guard.mjs DEFAULT_KEEP must no
 check(guardText.includes("'bash'"), 'guard.mjs DEFAULT_KEEP must keep guarded read-only bash')
 check(guardText.includes('coordinatorBashDenied'), 'guard.mjs must guard coordinator bash commands')
 check(guardText.includes('coordinatorSendDenied'), 'guard.mjs must cap send_message reuse per worker')
+check(guardText.includes('ANTIGRAVITY_PLAN_DENY_REASON'), 'guard.mjs must block antigravity mode: plan at pre-execute')
 check(guardText.includes("const DEFAULT_PRESET_ID = 'chief'"), 'guard default preset id must be chief')
 execFileSync(process.execPath, ['--check', join(root, guard)], { stdio: 'pipe' })
 

@@ -26,13 +26,11 @@ const WRITE_EXCEPTIONS = [
 const DOT_DOT_SEGMENT = /(?:^|[\\/])\.\.(?:[\\/]|$)/
 const WRITE_DENY_REASON = '总管只可直接写 .dsh/chief/.gitignore、.dsh/chief/notes.md、.dsh/chief/next.md；项目文件一律派 worker 修改。'
 const BASH_DENY_REASON = '总管 bash 仅限只读核对与确定性本地门禁（如 git status/diff/log、ls、npm run check/test、pytest、selftest.py、node --check）；写操作、git 提交/推送、联网、安装或长耗时命令一律派 worker 执行。'
-
-// Shell metacharacters that could smuggle writes, subshells, or backgrounding.
-const BASH_FORBIDDEN_SYNTAX = /[><`(\n\r]|\$\(|(?:^|[^&])&(?:[^&]|$)/
+const ANTIGRAVITY_PLAN_DENY_REASON = '禁止向 antigravity 传 mode: "plan"（会导致运行失败）；请省略 mode 或使用 mode: "auto"，若需只读请在 prompt 中要求不修改文件。'
 
 const READ_ONLY_CMDS = new Set([
   'ls', 'pwd', 'wc', 'head', 'tail', 'stat', 'file', 'which', 'echo',
-  'cat', 'rg', 'grep', 'sort', 'uniq', 'diff',
+  'cat', 'rg', 'grep', 'sort', 'uniq', 'diff', 'true',
 ])
 const GIT_READ_ONLY_SUBS = new Set([
   'status', 'diff', 'log', 'show', 'rev-parse', 'rev-list',
@@ -101,23 +99,93 @@ function isAllowedBashSegment(segment) {
     return false
   }
 
-  if (cmd === 'python3') {
-    // Only allow running selftest.py (no arbitrary `-c` scripts or mutations).
-    if (tokens.length >= 2 && /(?:^|[\\/])selftest\.py$/.test(tokens[1])) return true
+  if (/(?:^|[\\/])python3?$/.test(cmd)) {
+    // Allow selftest.py or `-m pytest` (with optional `-B`), including venv/conda python paths.
+    let i = 1
+    while (i < tokens.length && tokens[i] === '-B') i += 1
+    if (i < tokens.length && /(?:^|[\\/])selftest\.py$/.test(tokens[i])) return true
+    if (tokens[i] === '-m' && tokens[i + 1] === 'pytest') return true
     return false
   }
 
   return false
 }
 
+function splitBashSegments(cmd) {
+  // Strip harmless stderr-only redirections (`2>/dev/null` and `2>&1`) outside quotes
+  // before validating metacharacters and splitting on `&&`, `||`, `;`, `|`.
+  const cleaned = cmd
+    .replace(/(?:^|\s)2>\s*\/dev\/null(?=\s|$|[;&|])/g, ' ')
+    .replace(/(?:^|\s)2>&1(?=\s|$|[;&|])/g, ' ')
+
+  const segments = []
+  let cur = ''
+  let quote = null
+
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i]
+    const next = cleaned[i + 1]
+
+    if (ch === '\n' || ch === '\r') return null
+
+    if (quote === "'") {
+      cur += ch
+      if (ch === "'") quote = null
+      continue
+    }
+
+    if (quote === '"') {
+      if (ch === '\\' && next !== undefined) {
+        cur += ch + next
+        i += 1
+        continue
+      }
+      if (ch === '`' || (ch === '$' && next === '(')) return null
+      cur += ch
+      if (ch === '"') quote = null
+      continue
+    }
+
+    // Outside quotes
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      cur += ch
+      continue
+    }
+    if (ch === '\\' && next !== undefined) {
+      cur += ch + next
+      i += 1
+      continue
+    }
+    if (ch === '>' || ch === '<' || ch === '`' || ch === '(' || ch === ')' || (ch === '$' && next === '(')) {
+      return null
+    }
+    if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
+      segments.push(cur.trim())
+      cur = ''
+      i += 1
+      continue
+    }
+    if (ch === '&') return null
+    if (ch === ';' || ch === '|') {
+      segments.push(cur.trim())
+      cur = ''
+      continue
+    }
+    cur += ch
+  }
+
+  if (quote !== null) return null
+  segments.push(cur.trim())
+  return segments
+}
+
 function coordinatorBashDenied(exec) {
   const cmd = exec?.arguments?.command
   if (typeof cmd !== 'string' || cmd.trim() === '') return true
-  if (BASH_FORBIDDEN_SYNTAX.test(cmd)) return true
 
-  // Split on `&&`, `;`, `||`, or `|` — every segment must be individually allowed.
-  const segments = cmd.split(/&&|\|\||[;|]/).map((s) => s.trim())
-  if (segments.length === 0 || segments.some((s) => s === '')) return true
+  const segments = splitBashSegments(cmd)
+  if (!segments || segments.length === 0 || segments.some((s) => s === '')) return true
   return !segments.every((seg) => isAllowedBashSegment(seg))
 }
 
@@ -422,6 +490,12 @@ export function apply(ctx, config) {
     if (exec?.name === 'send_message') {
       const reason = coordinatorSendDenied(agent, exec)
       if (reason) return { kind: 'deny', reason }
+    }
+    if (exec?.name === 'antigravity') {
+      const mode = exec?.arguments?.mode
+      if (typeof mode === 'string' && mode.trim().toLowerCase() === 'plan') {
+        return { kind: 'deny', reason: ANTIGRAVITY_PLAN_DENY_REASON }
+      }
     }
     return next()
   }, { prepend: true })

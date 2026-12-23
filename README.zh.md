@@ -21,7 +21,7 @@
 
 ## 默认工作流
 
-1. 一问一答的短问题直接答；查 git 状态、看 diff 或跑本地门禁，总管用自己的只读/验真 `bash` 直接完成，不再冷启动侦察 worker。
+1. 一问一答的短问题直接答；查 git 状态、看 diff 或跑本地门禁，总管用自己的只读/验真 `bash` 直接完成，不再冷启动侦察 worker；但派单前最多 1–2 步粗定位，不替 worker 通读业务源码与测试细节。
 2. 日常 1–4 步任务默认不建 Timeline 树；仅超长、跨会话或 ≥4 个独立阶段的任务按需复用或新建 `timeline_tree`，并在关键里程碑与派单合并批量更新 `timeline_tasks`（无 Timeline 时用 `todo_write` 回退）。
 3. 派 `subagent` 执行修改/命令：互不依赖的子任务同轮并行派发；用户已明确授权的常规操作（如 `commit`/`push`/`tag`、按定稿改小配置）把前置核对与执行合并进同一个 worker；brief 指针化，不粘贴大段源码或日志。
 4. 同一仓库、同一目标的连续短步骤可复用同一个 worker（`send_message`），但 guard 硬限制**单 worker 最多续接 2 次**；达上限、跨模块、换大阶段或卡死返工时新开 fresh `subagent`。`subagent_fork` 默认不用。
@@ -54,7 +54,7 @@
 - 交互：`ask_user_question` `present` `skill` `exit_plan_mode`
 - 直接写文件：`write` `edit`（仅允许 `.dsh/chief/.gitignore`、`notes.md`、`next.md`）
 
-`wait_agent` 刻意不在白名单里。所有机制拦截均在 `tools/pre-execute` 派发前执行（`cua_run_code` 禁用、`write`/`edit` 路径白名单、`bash` 只读/门禁命令白名单、`send_message` 单 worker 续接次数上限）；worker 和其他 preset 完全不受限制。
+`wait_agent` 刻意不在白名单里。所有机制拦截均在 `tools/pre-execute` 派发前执行（`cua_run_code` 禁用、`write`/`edit` 路径白名单、`bash` 只读/门禁命令白名单、`send_message` 单 worker 续接次数上限、`antigravity` 禁止 `mode: "plan"`）；worker 和其他 preset 完全不受限制。
 
 ## 上下文上限与 worker 回传
 
@@ -79,10 +79,10 @@
 ```sh
 npm run check
 # CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief
-# CHIEF-GUARD-TEST-OK 19 scenarios
+# CHIEF-GUARD-TEST-OK 20 scenarios
 ```
 
-检查覆盖 preset 关键项、只读 `bash` 拦截、`send_message` 单 worker 2 次续接上限、`write`/`edit` 路径白名单、`cua_run_code` 的 pre-execute 拒绝与 19 个 mock 场景。实测记录见 [docs/VERIFY.md](docs/VERIFY.md)。
+检查覆盖 preset 关键项、只读 `bash` 拦截、`send_message` 单 worker 2 次续接上限、`antigravity` 禁止 `mode: "plan"`、`write`/`edit` 路径白名单、`cua_run_code` 的 pre-execute 拒绝与 20 个 mock 场景。实测记录见 [docs/VERIFY.md](docs/VERIFY.md)。
 
 ## 许可
 

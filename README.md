@@ -21,7 +21,7 @@
 
 ## Default work loop
 
-1. Answer one-turn questions directly; run `git status`/`diff`/`log` or local checks directly with the coordinator's guarded read-only `bash` instead of spawning an inspection worker.
+1. Answer one-turn questions directly; run `git status`/`diff`/`log` or local checks directly with the coordinator's guarded read-only `bash` instead of spawning an inspection worker, while keeping pre-dispatch scoping to 1–2 steps rather than reading implementation/test files on the worker's behalf.
 2. Skip creating a Timeline tree for routine 1–4 step tasks. Only long, cross-session, or ≥4-stage work uses `timeline_tree` / `timeline_tasks` (batched with dispatches; `todo_write` as fallback when Timeline is unavailable).
 3. Dispatch `subagent` for edits and mutations: run independent subtasks in parallel in the same turn; combine pre-flight checks and execution in one worker for routine user-authorized operations (`commit`/`push`/`tag`, small finalized config edits); keep briefs pointer-based without pasting large code or log dumps.
 4. Reuse the same worker via `send_message` for short follow-ups in the same repo/task chain, hard-capped by the guard at **2 follow-ups per worker**; start a fresh `subagent` once capped, switching modules/stages, or stuck in rework. `subagent_fork` is not used by default.
@@ -54,7 +54,7 @@ The whitelist in `presets/chief/guard.mjs` (extended via `keep` in `cordis.patch
 - Interaction: `ask_user_question` `present` `skill` `exit_plan_mode`
 - Direct writes: `write` `edit` (`.dsh/chief/.gitignore`, `notes.md`, `next.md` only)
 
-`wait_agent` is deliberately absent. All runtime enforcement runs at `tools/pre-execute` dispatch time (`cua_run_code` denial, `write`/`edit` path allowlist, `bash` read-only/check allowlist, `send_message` per-worker reuse cap). Workers and other presets are completely unaffected.
+`wait_agent` is deliberately absent. All runtime enforcement runs at `tools/pre-execute` dispatch time (`cua_run_code` denial, `write`/`edit` path allowlist, `bash` read-only/check allowlist, `send_message` per-worker reuse cap, and `antigravity` `mode: "plan"` denial). Workers and other presets are completely unaffected.
 
 ## Context caps and worker reports
 
@@ -79,10 +79,10 @@ Every worker brief ends with the report convention: only the result, key evidenc
 ```sh
 npm run check
 # CHIEF-CHECK-OK root=/Users/sugar/dsh-test/dsh-chief
-# CHIEF-GUARD-TEST-OK 19 scenarios
+# CHIEF-GUARD-TEST-OK 20 scenarios
 ```
 
-Checks cover preset anchors, guarded read-only `bash`, per-worker `send_message` cap (2), `write`/`edit` path allowlist, `cua_run_code` pre-execute denial and 19 mock scenarios. Measurements are in [docs/VERIFY.md](docs/VERIFY.md).
+Checks cover preset anchors, guarded read-only `bash`, per-worker `send_message` cap (2), `antigravity` `mode: "plan"` denial, `write`/`edit` path allowlist, `cua_run_code` pre-execute denial and 20 mock scenarios. Measurements are in [docs/VERIFY.md](docs/VERIFY.md).
 
 ## License
 
