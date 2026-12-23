@@ -346,6 +346,10 @@ async function testChiefBashReadOnlyAndVerifyAllowed() {
     'agy usage',
     'agy usage --json',
     'agy usage --output-format json',
+    "shasum -a 256 database/power_catalog.db database/forecast.db; echo '--- git status'; git status --short; echo '--- diff check'; git diff --check; git log --oneline --name-only -3 | head -n 30",
+    "git remote -v; git show-ref --tags; git config --list --local; git for-each-ref refs/tags --format='%(refname:short)'",
+    "sed -n '1,20p' README.md",
+    "find . -maxdepth 3 -not -path '*/.git/*' | head -n 50",
   ]
   for (const command of allowed) {
     assert.deepEqual(
@@ -380,6 +384,11 @@ async function testChiefBashMutationsAndBypassDenied() {
     'agy -p "hello"',
     'agy login',
     'agy plugin install foo',
+    'git remote add origin https://example.com/a.git',
+    'git config user.name foo',
+    "sed -i '' 's/a/b/g' README.md",
+    'find . -name "*.tmp" -delete',
+    'find . -exec rm {} +',
     'sleep 5',
     'curl https://example.com',
     'python3 -c "print(1)"',

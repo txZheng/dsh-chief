@@ -29,12 +29,14 @@ const BASH_DENY_REASON = '总管 bash 仅限只读核对与确定性本地门禁
 const ANTIGRAVITY_PLAN_DENY_REASON = '禁止向 antigravity 传 mode: "plan"（会导致运行失败）；请省略 mode 或使用 mode: "auto"，若需只读请在 prompt 中要求不修改文件。'
 
 const READ_ONLY_CMDS = new Set([
-  'ls', 'pwd', 'wc', 'head', 'tail', 'stat', 'file', 'which', 'echo',
+  'ls', 'pwd', 'wc', 'head', 'tail', 'stat', 'file', 'which', 'echo', 'printf',
   'cat', 'rg', 'grep', 'sort', 'uniq', 'diff', 'true',
+  'shasum', 'sha256sum', 'md5', 'md5sum', 'cksum',
+  'du', 'df', 'realpath', 'readlink', 'dirname', 'basename', 'cut', 'tr', 'nl', 'comm', 'cmp',
 ])
 const GIT_READ_ONLY_SUBS = new Set([
   'status', 'diff', 'log', 'show', 'rev-parse', 'rev-list',
-  'merge-base', 'ls-files', 'describe', 'shortlog',
+  'merge-base', 'ls-files', 'describe', 'shortlog', 'show-ref', 'for-each-ref',
 ])
 
 function tokenizeSegment(segment) {
@@ -72,6 +74,16 @@ function isAllowedGitSegment(tokens) {
     if (rest.length === 0) return true
     return rest.some((arg) => arg === '-l' || arg === '--list') && !rest.some((arg) => /^-[dafs]/.test(arg) || /^--(delete|annotate|force|sign)/.test(arg))
   }
+  if (sub === 'remote') {
+    const rest = tokens.slice(i + 1)
+    return rest.length === 0 || rest.every((arg) => arg === '-v' || arg === '--verbose')
+  }
+  if (sub === 'config') {
+    const rest = tokens.slice(i + 1)
+    const hasReadFlag = rest.some((arg) => arg === '--list' || arg === '-l' || arg === '--get' || arg === '--get-all')
+    const hasWriteFlag = rest.some((arg) => /^--(unset|unset-all|remove-section|rename-section|add|replace-all|edit)/.test(arg))
+    return hasReadFlag && !hasWriteFlag
+  }
   return false
 }
 
@@ -83,6 +95,19 @@ function isAllowedBashSegment(segment) {
   if (READ_ONLY_CMDS.has(cmd)) return true
   if (cmd === 'git') return isAllowedGitSegment(tokens)
   if (cmd === 'pytest') return true
+
+  if (cmd === 'sed') {
+    // Allow read-only `sed -n ...` printing; forbid in-place editing (`-i`, `--in-place`).
+    const rest = tokens.slice(1)
+    if (!rest.includes('-n') && !rest.includes('--quiet') && !rest.includes('--silent')) return false
+    return !rest.some((arg) => arg === '-i' || arg.startsWith('-i') || arg.startsWith('--in-place'))
+  }
+
+  if (cmd === 'find') {
+    // Allow read-only `find`; forbid mutating or command-executing predicates.
+    const rest = tokens.slice(1)
+    return !rest.some((arg) => /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/.test(arg))
+  }
 
   if (cmd === 'npm') {
     let i = 1
@@ -197,11 +222,19 @@ function splitBashSegments(cmd) {
 
 function coordinatorBashDenied(exec) {
   const cmd = exec?.arguments?.command
-  if (typeof cmd !== 'string' || cmd.trim() === '') return true
+  if (typeof cmd !== 'string' || cmd.trim() === '') return '空命令'
 
   const segments = splitBashSegments(cmd)
-  if (!segments || segments.length === 0 || segments.some((s) => s === '')) return true
-  return !segments.every((seg) => isAllowedBashSegment(seg))
+  if (!segments || segments.length === 0 || segments.some((s) => s === '')) {
+    return '含禁用 shell 语法（如文件重定向 >/<、子 shell、命令替换或换行）'
+  }
+  for (const seg of segments) {
+    if (!isAllowedBashSegment(seg)) {
+      const head = tokenizeSegment(seg)[0] || seg.slice(0, 32)
+      return `拦截命令段：${head}`
+    }
+  }
+  return null
 }
 
 // Deliberately a whitelist. A tool that a future DSH or plugin adds is removed
@@ -500,7 +533,8 @@ export function apply(ctx, config) {
       if (coordinatorWriteDenied(exec)) return { kind: 'deny', reason: WRITE_DENY_REASON }
     }
     if (exec?.name === 'bash') {
-      if (coordinatorBashDenied(exec)) return { kind: 'deny', reason: BASH_DENY_REASON }
+      const detail = coordinatorBashDenied(exec)
+      if (detail) return { kind: 'deny', reason: `${BASH_DENY_REASON}（${detail}）` }
     }
     if (exec?.name === 'send_message') {
       const reason = coordinatorSendDenied(agent, exec)
