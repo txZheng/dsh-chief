@@ -25,7 +25,7 @@ const WRITE_EXCEPTIONS = [
 ]
 const DOT_DOT_SEGMENT = /(?:^|[\\/])\.\.(?:[\\/]|$)/
 const WRITE_DENY_REASON = '总管只可直接写 .dsh/chief/.gitignore、.dsh/chief/notes.md、.dsh/chief/next.md；项目文件一律派 worker 修改。'
-const BASH_DENY_REASON = '总管 bash 仅限只读核对与确定性本地门禁（如 git status/diff/log、ls、npm run check/test、pytest、selftest.py、node --check）；写操作、git 提交/推送、联网、安装或长耗时命令一律派 worker 执行。'
+const BASH_DENY_REASON = '总管 bash 仅限只读核对与确定性本地门禁（如 git status/diff/log、ls、agy usage、npm run check/test、pytest、selftest.py、node --check）；写操作、git 提交/推送、联网、安装或长耗时命令一律派 worker 执行。'
 const ANTIGRAVITY_PLAN_DENY_REASON = '禁止向 antigravity 传 mode: "plan"（会导致运行失败）；请省略 mode 或使用 mode: "auto"，若需只读请在 prompt 中要求不修改文件。'
 
 const READ_ONLY_CMDS = new Set([
@@ -97,6 +97,21 @@ function isAllowedBashSegment(segment) {
     if (tokens[1] === '--check' || tokens[1] === '--test') return tokens.length >= 3
     if (tokens.length === 2 && /(?:^|[\\/])(?:check|guard\.test)\.mjs$/.test(tokens[1])) return true
     return false
+  }
+
+  if (cmd === 'agy') {
+    if (tokens[1] !== 'usage') return false
+    const rest = tokens.slice(2)
+    for (let i = 0; i < rest.length; i += 1) {
+      const a = rest[i]
+      if (a === '--json' || a === '-h' || a === '--help') continue
+      if (a === '--output-format' && i + 1 < rest.length && /^(text|json|stream-json)$/.test(rest[i + 1])) {
+        i += 1
+        continue
+      }
+      return false
+    }
+    return true
   }
 
   if (/(?:^|[\\/])python3?$/.test(cmd)) {

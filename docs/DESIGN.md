@@ -34,4 +34,4 @@ v1.0 通过两项 `guard.mjs` 机制升级 + 人格减负彻底解决：
 
 - `cordis.patch.yml` 是 preset 级配置，总管和 worker 同受：`read` 500 行 / 32,000 字符；`grep` 60 条 / 每条 1,000 字符；`glob` 60 条；`tool-result-pruner` 阈值 `16,384`（`head: 8,192 / tail: 2,048`）。
 - worker brief 末尾固定附回传约定：只写结果、关键证据、剩余风险、下一步，不设字数上限。
-- **模型路由**：常规默认原生 `subagent`（`provider: "dsh-opencode-go"`，`deepseek-v4.1-flash` 主力、`hy4-flash` 极轻量检索）；明确高难度技术问题或原生 1 轮卡住升级 `antigravity(slot: "fast")`；明确方案/规划/架构评审或跨模块根因不确定性**首轮直上** `antigravity(slot: "deep")`。均沿用 `mode: "auto"`，每目标预算 ≤2 次、并发 1。
+- **模型路由（按实时配额动态分档）**：总管可通过只读 `bash` 跑 `agy usage` 查实时余额。配额充裕（5h ≥ 30% 且周剩余 ≥ 30%）时，多文件实现/重构/排障直上 `antigravity(slot: "fast")`（并发 ≤ 2）、架构规划直上 `slot: "deep"`，纯机械活走原生 `deepseek-v4.1-flash`；节流档（< 30%）收紧回原生主力 + 升级封顶 2 次；告急档（< 10%）暂停 Gemini 槽位全面退回原生。均沿用 `mode: "auto"`，`mode: "plan"` 由 `guard.mjs` 在 `pre-execute` 硬拦截。

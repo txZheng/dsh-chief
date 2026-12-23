@@ -37,11 +37,13 @@
 
 第一次写 `.dsh/chief/**` 前先写 `.dsh/chief/.gitignore`（一行 `*`）。涉 git 的 worker brief 要求按明确路径 `git add`，禁止 `git add .`、`git add -A`、`git add -f .dsh/chief`，提交前确认暂存清单没有 `.dsh/`。
 
-## 模型路由（默认 opencode-go，Antigravity 仅升级）
+## 模型路由（按实时配额动态分档）
 
-- **默认主力**：绝大多数实现、修复、测试、重构和检索派原生 `subagent`（`provider: "dsh-opencode-go"`）：常规默认 `deepseek-v4.1-flash`，低风险极轻量检索可选 `hy4-flash`。
-- **两级升级（仅总管主对话触发）**：明确的高难度技术问题或原生尝试 1 轮卡住，升级 `antigravity(slot: "fast")`（`gemini-helium` + `medium`）；用户明确要方案/规划/设计/架构评审或存在跨模块根因不确定性，**首轮直接用** `antigravity(slot: "deep")`（`gemini-4-neon` + `high`）。均沿用 `mode: "auto"`，不传 `mode: "plan"`，按任务需要直接定位、修改与验证（仅用户要求只看方案不改文件时限制不改）。
-- **预算**：每个用户目标默认最多 2 次 Antigravity 委派、并发上限 1；完成后由总管用只读 `bash`/`read` 核对验收。
+- **实时配额探测**：总管可通过只读 `bash` 跑 `agy usage` 查实时余额（单次会话缓存），按 Gemini 组剩余配额自动切三档：
+  - **充裕档（5h ≥ 30% 且周剩余 ≥ 30%）**：多文件实现、重构、排障、文档重写直接派 `antigravity(slot: "fast")`（`gemini-helium` + `medium`，并发 ≤ 2）；方案/规划/架构首轮直上 `antigravity(slot: "deep")`（`gemini-4-neon` + `high`）；纯机械活（`commit`/`push`/`tag`、简单检索）走原生 `subagent`（`deepseek-v4.1-flash`）。
+  - **节流档（5h < 30% 或周剩余 < 30%）**：收紧回原生 `deepseek-v4.1-flash` 主力 + Antigravity 仅用于架构/卡壳升级（≤ 2 次/目标，并发 1）。
+  - **告急档（5h < 10% 或周剩余 < 10%）**：暂停 Gemini 槽位，全面退回原生并提示刷新时间。
+- **权限与拦截**：`antigravity` 统一沿用 `mode: "auto"`，严禁传 `mode: "plan"`（已由 `guard.mjs` 在 `pre-execute` 硬拦截）。
 
 ## 主对话保留的工具与 pre-execute 守卫
 

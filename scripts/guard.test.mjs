@@ -343,6 +343,9 @@ async function testChiefBashReadOnlyAndVerifyAllowed() {
     '/Users/sugar/anaconda3/envs/pytorch/bin/python -B -m pytest -q tests/',
     'grep -n "P1b\\|HiDPI" /tmp/test.log | head -n 20',
     'grep -E "def (connect|init_schema)" src/store.py',
+    'agy usage',
+    'agy usage --json',
+    'agy usage --output-format json',
   ]
   for (const command of allowed) {
     assert.deepEqual(
@@ -374,6 +377,9 @@ async function testChiefBashMutationsAndBypassDenied() {
     'echo `id`',
     'echo "`id`"',
     'echo hi 2> err.txt',
+    'agy -p "hello"',
+    'agy login',
+    'agy plugin install foo',
     'sleep 5',
     'curl https://example.com',
     'python3 -c "print(1)"',

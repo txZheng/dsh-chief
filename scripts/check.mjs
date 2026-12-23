@@ -42,6 +42,8 @@ check(guardText.includes("'bash'"), 'guard.mjs DEFAULT_KEEP must keep guarded re
 check(guardText.includes('coordinatorBashDenied'), 'guard.mjs must guard coordinator bash commands')
 check(guardText.includes('coordinatorSendDenied'), 'guard.mjs must cap send_message reuse per worker')
 check(guardText.includes('ANTIGRAVITY_PLAN_DENY_REASON'), 'guard.mjs must block antigravity mode: plan at pre-execute')
+check(guardText.includes("cmd === 'agy'") && guardText.includes("tokens[1] !== 'usage'"), 'guard.mjs must allow read-only agy usage')
+check(patch.includes('agy usage'), 'cordis.patch.yml persona must document quota-aware routing via agy usage')
 check(guardText.includes("const DEFAULT_PRESET_ID = 'chief'"), 'guard default preset id must be chief')
 execFileSync(process.execPath, ['--check', join(root, guard)], { stdio: 'pipe' })
 

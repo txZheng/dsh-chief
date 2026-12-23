@@ -37,11 +37,13 @@ Do not create missions, contracts, ledgers, acceptance receipts, evidence direct
 
 Before the first write under `.dsh/chief/**`, create `.dsh/chief/.gitignore` containing `*`. For git tasks, require explicit-path `git add` only and forbid `git add .`, `git add -A` and `git add -f .dsh/chief`.
 
-## Model routing (opencode-go by default, Antigravity on escalation)
+## Model routing (quota-aware 3-tier adaptive)
 
-- **Default workhorse**: Native `subagent` (`provider: "dsh-opencode-go"`): `deepseek-v4.1-flash` by default for routine implementation/debugging; `hy4-flash` only for low-risk lightweight search/batch work.
-- **Two-tier escalation (coordinator only)**: Escalate to `antigravity(slot: "fast")` (`gemini-helium` + `medium`) for hard technical bugs or after 1 stalled native attempt; go **directly on round 1** to `antigravity(slot: "deep")` (`gemini-4-neon` + `high`) for explicit design/planning/architecture reviews or cross-module root-cause uncertainty. Keep `mode: "auto"` (no `mode: "plan"`), allowing direct edits and verification unless the user explicitly asks for read-only planning.
-- **Budget**: Default cap of 2 Antigravity delegations per user goal and concurrency 1.
+- **Live quota check**: The coordinator can run read-only `agy usage` via guarded `bash` (cached per session) and pick a tier based on remaining Gemini quota:
+  - **Abundant (5h ≥ 30% and weekly ≥ 30%)**: Dispatch `antigravity(slot: "fast")` (`gemini-helium` + `medium`, concurrency ≤ 2) directly for multi-file implementation, refactoring, debugging and doc rewrites; go directly on round 1 to `antigravity(slot: "deep")` (`gemini-4-neon` + `high`) for architecture/planning/reviews; keep mechanical work (`commit`/`push`/`tag`, quick search) on native `subagent` (`deepseek-v4.1-flash`).
+  - **Throttled (5h < 30% or weekly < 30%)**: Fall back to native `deepseek-v4.1-flash` as workhorse and cap Antigravity to architecture/stuck escalations (≤ 2 per goal, concurrency 1).
+  - **Low (5h < 10% or weekly < 10%)**: Pause Gemini slots, route all work to native `dsh-opencode-go`, and report the next reset window.
+- **Mode enforcement**: Keep `mode: "auto"`; passing `mode: "plan"` to `antigravity` is denied at `tools/pre-execute` by `guard.mjs`.
 
 ## Tools kept for the coordinator & pre-execute guards
 
